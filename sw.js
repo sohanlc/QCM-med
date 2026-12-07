@@ -1,5 +1,5 @@
 /* Increment CACHE on each published app-shell update. IndexedDB is independent. */
-const CACHE='qcm-medecine-shell-v2';
+const CACHE='qcm-medecine-shell-v3';
 const IMAGE_CACHE='qcm-medecine-images-v1';
 const FILES=['./','./index.html','./style.css','./core.js','./app.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./exemple-banque.json','./FORMAT-JSON.md'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll(FILES);})()));

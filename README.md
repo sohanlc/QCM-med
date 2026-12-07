@@ -1,4 +1,4 @@
-# QCM Médecine — version 1.1
+# QCM Médecine — version 1.2
 
 Application personnelle de QCM, sans compte dans l'application, sans abonnement, sans IA intégrée, sans calendrier. PWA statique en français, conçue pour iPad et iPhone.
 
@@ -24,19 +24,19 @@ Apple : https://support.apple.com/fr-fr/guide/iphone/iph42ab2f3a7/ios ; https://
 
 ## Utilisation
 
-- **Bibliothèque** : importer un JSON, lire l'aperçu puis confirmer. Les erreurs bloquent la totalité de l'import. La démonstration (7 questions, dont une image intégrée, un cas clinique et une démonstration de chemin relatif) peut être chargée depuis une bibliothèque vide. Modifier, supprimer ou réimporter via les détails. Les IDs stables permettent de mettre à jour un cours sans doublon. Le contenu d'une banque réimportée remplace le contenu précédent ; les résultats restent historiques.
+- **Bibliothèque** : importer un JSON, lire l'aperçu puis confirmer. Les erreurs bloquent la totalité de l'import. La démonstration (7 questions, dont une image intégrée, un cas clinique et une démonstration de chemin relatif) peut être chargée depuis une bibliothèque vide. Modifier, supprimer ou réimporter via les détails. Les IDs stables permettent de mettre à jour un cours sans doublon. Si le cours existe déjà, choisir Ajouter les nouvelles questions (les anciennes restent intactes, les IDs et contenus identiques sont ignorés) ou Remplacer la banque (fichier complet, confirmation supplémentaire). Les résultats restent historiques.
 - **Séance** : choisir cours, chapitres, difficultés, type de réponse, état de la dernière tentative, nombre et ordre. Choisir entraînement (correction immédiate, réponse verrouillée après validation) ou examen (pas de correction avant le bilan, réponse modifiable jusqu'à la fin en revalidant). Navigation libre entre questions. Toutes les réponses doivent être validées avant de terminer. Les sélections non validées et la position sont sauvegardées ; rouvrir « Reprendre ». Aucun chronomètre. Modification de bibliothèque verrouillée pendant une séance pour préserver la cohérence.
 - **Barème** : correct = +1 si ensemble de réponses exact ; incorrect = 0 ou −p (p de 0 à 1). Aucun crédit partiel dans cette version. Réglage par défaut et choix par séance. Ce n'est pas le barème officiel de Tours. Le taux de réussite est indépendant des points et basé sur les tentatives exactes.
 - **Statistiques** : toutes les tentatives validées en entraînement et les examens terminés, taux global et par cours/chapitre/notion. Les questions ratées et jamais faites concernent les questions présentes dans la bibliothèque et se basent sur la dernière tentative. Les anciennes tentatives restent après suppression/réimport. Les séances terminées sont consultables ; un entraînement abandonné conserve ses tentatives mais pas son bilan de séance. Un examen abandonné ne compte pas.
 - **Réglages** : exporter le CSV des résultats, obtenir le JSON exemple, choisir le barème, exporter ou restaurer une sauvegarde complète.
 
-## Ajouter des illustrations et mettre à jour depuis un iPad
+## Mettre à jour vers 1.2 depuis un iPad et gérer les images
 
 1. Dans l'application actuelle, Réglages → Exporter la sauvegarde, puis conserver le JSON dans Fichiers. Ne pas le publier sur GitHub.
-2. Télécharger l'archive de mise à jour et la décompresser dans Fichiers. Dans Safari, ouvrir le dépôt GitHub existant, branche publiée (souvent `main`). À la racine : **Add file → Upload files**. Sélectionner les sept fichiers fournis (`core.js`, `app.js`, `style.css`, `sw.js`, `FORMAT-JSON.md`, `README.md`, `exemple-banque.json`) et faire un seul **Commit changes**. Ils remplacent les fichiers du même nom. Ne pas créer un nouveau dépôt et ne pas supprimer `index.html`, `icons/` ou le manifest. Les tests sont facultatifs pour la publication.
+2. Télécharger l'archive de mise à jour et la décompresser dans Fichiers. Dans Safari, ouvrir le dépôt GitHub existant, branche publiée (souvent `main`). À la racine : **Add file → Upload files**. Sélectionner les six fichiers fournis (`core.js`, `app.js`, `style.css`, `sw.js`, `FORMAT-JSON.md`, `README.md`) et faire un seul **Commit changes**. Ils remplacent les fichiers du même nom. Ne pas créer un nouveau dépôt et ne pas supprimer `index.html`, `icons/` ou le manifest. Les tests sont facultatifs pour la publication.
 3. Créer le dossier `images/derm/` si absent : **Add file → Create new file**, saisir `images/derm/.keep`, enregistrer. Ouvrir ce dossier puis **Add file → Upload files** ; choisir les JPEG/PNG/WebP dans Fichiers et valider. Pour la démo, créer de même `images/demo/.keep` et y ajouter un JPEG nommé exactement `exemple.jpg` (non fourni).
-4. Attendre la fin du déploiement dans l'onglet Actions ou Settings → Pages. Fermer toutes les fenêtres de l'application et de son site, rouvrir l'icône avec Internet ; fermer et rouvrir encore si l'ancien service worker est toujours actif. Ne pas effacer les données du site. La version de banque reste 1 ; IndexedDB reste intact.
-5. Importer ou réimporter une banque version 1 avec les mêmes IDs et le nouveau champ `images`, par exemple :
+4. Attendre la fin du déploiement dans l'onglet Actions ou Settings → Pages. Fermer toutes les fenêtres de l'application et de son site, rouvrir l'icône avec Internet ; fermer et rouvrir encore si l'ancien service worker est toujours actif. Ne pas effacer les données du site. Vérifier « Version 1.2 » dans Réglages. La version de banque reste 1 ; IndexedDB reste intact.
+5. Importer un lot avec le même ID de cours et des IDs de questions inédits, puis choisir Ajouter les nouvelles questions. Par exemple 50 anciennes + 30 nouvelles = 80. Un fichier déjà importé ne rajoute rien. Le mode Remplacer est réservé aux banques complètes. Le champ `images` reste compatible, par exemple :
 
 ```json
 "images": [{"src":"images/derm/q001.jpg","alt":"Vue rapprochée de la peau","legende":"Photo 1"}]
