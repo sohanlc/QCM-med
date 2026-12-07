@@ -274,6 +274,57 @@
         "data": "data:image/png;base64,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FPddHCf129/0MW/Bkk7cYv977f9WgIC68m128xYs7cLdAYIrUaBP6jfw9j/NH/LbsedeNOKJDU+nlGbdvbBl167hI5tytzZNue2BJau2bH1n8GVjBtQ3LHhwZUrps22fXzV+6tCGccNHNn3y6bbt23eMv/GWYVdMuPjysa++8dZ+9vrayymlgvXzty7GswY4GCV6kbC1re37R35vzYr73vvvB0MbxtefP2BS06iFi1f99S93p5T2tLYOGTTwnJ/3n/KHP940ceyPe50w4MKGMVdedsvtcy+68LyhgwaufPTxWXcvbPvqq981Duv301M++PDjxjGT/rbuO58hWbT0kfz187fu/OcMcHBKFOhMJnPZJYNSSj869gc7duwsuLWqsmrAWWeklGZOuXbN4xs3bHp2x86WlNIzz708p3laSmnYkPr6888eUN/w7nvv5x6ya/fu9vZMVdU3/AaQyWTyrxasn781QDQlOsVR06PHET1rc5crKioKbq2urqqsrEwpjZowPaV0deOwysqKlFJ7JpN7j0lVVWXPutr29vaVi+56bPm9jy6958+337SvOndEefsXO1vb2vJvKlg/f2uAaErUpq+NYCaTKZhwX3vz7cH15325p3VPa1tKqW+f3uuf2pxSWr5qbfPs+87s1+eJjU+nlDZtfn7u/MX72quurnbL1ndSSqvXri/4YVCwPkBkXfmHKv3POK1xzORlC2d3fOXKhksGXTr6lJNPPKJnbWtr263Tm66f1rxo2SM962rnzbq5paVl4ow7Fq9YXV1dPad5au4hxx937Nz5S667prHjQvPMG0ZdN+Poo47s26f3YTU1+XcrWL+mpkcXPG2Ab8cfqlBOCv4a5cD4GxbKhdOvlJODb6s6U0YEGiAogabMHMwIbHymvAg0QFACTfk5sEHY+EzZEWiAoASasvRdx2HjM+VIoAGCEmjK1bcfio3PlCmBpox9m/KqM+VLoAGCEmjK2/4HZOMzZU2gAYISaMrevsZk4zPlTqABghJouoO9h2XjM92AQAMEJdB0E/kjs/GZ7kGgAYISaLqP3OBsfKbb8KGxAEGZoAGCEmiAoAQaICiBBghKoAGCEmiAoAQaICiBBghKoAGCEmiAoAQaICiBBghKoAGCEmiAoAQaICiBBghKoAGCEmiAoAQaICiBBghKoAGCEmiAoAQaIKj/A3BmXDzY4DxCAAAAAElFTkSuQmCC",
         "alt": "Schéma pédagogique : une flèche traverse une protéine de membrane vers le compartiment intracellulaire."
       }
+    },
+    {
+      "id": "demo-physio-007",
+      "ue": "UE Démonstration",
+      "matiere": "Physiologie",
+      "cours": "Physiologie cellulaire — démonstration",
+      "chapitre": "Illustrations",
+      "notion": "Gestion des images",
+      "difficulte": "facile",
+      "type": "multiple",
+      "enonce": "Question technique de démonstration : quelles affirmations sur cette illustration sont exactes ?",
+      "propositions": [
+        {
+          "id": "A",
+          "texte": "Une image peut être référencée par un chemin relatif.",
+          "explication": "Le fichier est hébergé dans images/."
+        },
+        {
+          "id": "B",
+          "texte": "Une image déjà chargée peut être disponible hors connexion.",
+          "explication": "Le service worker la met en cache si le stockage est disponible."
+        },
+        {
+          "id": "C",
+          "texte": "Une image externe est obligatoire.",
+          "explication": "Les chemins externes sont interdits."
+        },
+        {
+          "id": "D",
+          "texte": "Une image absente empêche de répondre.",
+          "explication": "La question reste utilisable."
+        },
+        {
+          "id": "E",
+          "texte": "L’image est forcément intégrée en base64.",
+          "explication": "Le nouveau champ contient seulement le chemin."
+        }
+      ],
+      "reponsesCorrectes": [
+        "A",
+        "B"
+      ],
+      "correction": "Le champ images référence un fichier local au site. Une absence de fichier ne bloque pas la question ; le cache permet de retrouver les images déjà chargées.",
+      "source": "Démonstration technique ; ajouter soi-même images/demo/exemple.jpg.",
+      "images": [
+        {
+          "src": "images/demo/exemple.jpg",
+          "alt": "Illustration de démonstration",
+          "legende": "Ajoutez ce fichier JPEG dans le dépôt pour tester l’affichage."
+        }
+      ]
     }
   ]
 }

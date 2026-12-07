@@ -1,4 +1,4 @@
-# QCM Médecine — version 1.0
+# QCM Médecine — version 1.1
 
 Application personnelle de QCM, sans compte dans l'application, sans abonnement, sans IA intégrée, sans calendrier. PWA statique en français, conçue pour iPad et iPhone.
 
@@ -18,21 +18,39 @@ Documentation officielle : https://docs.github.com/fr/pages/getting-started-with
 2. Toucher **Partager → Sur l'écran d'accueil** (sur certaines versions, « En voir plus » d'abord). Activer « Ouvrir comme app web » si proposé, puis Ajouter.
 3. Ouvrir l'icône QCM Médecine depuis l'écran d'accueil avec Internet. Dans Réglages, vérifier « Application disponible hors connexion ». Attendre ce statut avant de passer en mode avion.
 4. Importer les banques depuis cette application installée. Les données de Safari et de l'application installée peuvent être distinctes selon iOS ; exporter/restaurer si nécessaire.
-5. Pour vérifier le hors connexion, couper Wi-Fi et données mobiles, fermer puis rouvrir l'icône. Les cours, séances et images intégrées doivent rester accessibles. Le premier chargement et les mises à jour nécessitent Internet.
+5. Pour vérifier le hors connexion, couper Wi-Fi et données mobiles, fermer puis rouvrir l'icône. Les cours, séances et images intégrées doivent rester accessibles. Les fichiers relatifs déjà chargés et conservés dans le cache doivent aussi rester visibles. Le premier chargement et les mises à jour nécessitent Internet.
 
 Apple : https://support.apple.com/fr-fr/guide/iphone/iph42ab2f3a7/ios ; https://support.apple.com/fr-ne/guide/ipad/ipad8f1f7a29/ipados
 
 ## Utilisation
 
-- **Bibliothèque** : importer un JSON, lire l'aperçu puis confirmer. Les erreurs bloquent la totalité de l'import. La démonstration (6 questions pédagogiques, dont une image et un cas clinique) peut être chargée depuis une bibliothèque vide. Modifier, supprimer ou réimporter via les détails. Les IDs stables permettent de mettre à jour un cours sans doublon. Le contenu d'une banque réimportée remplace le contenu précédent ; les résultats restent historiques.
+- **Bibliothèque** : importer un JSON, lire l'aperçu puis confirmer. Les erreurs bloquent la totalité de l'import. La démonstration (7 questions, dont une image intégrée, un cas clinique et une démonstration de chemin relatif) peut être chargée depuis une bibliothèque vide. Modifier, supprimer ou réimporter via les détails. Les IDs stables permettent de mettre à jour un cours sans doublon. Le contenu d'une banque réimportée remplace le contenu précédent ; les résultats restent historiques.
 - **Séance** : choisir cours, chapitres, difficultés, type de réponse, état de la dernière tentative, nombre et ordre. Choisir entraînement (correction immédiate, réponse verrouillée après validation) ou examen (pas de correction avant le bilan, réponse modifiable jusqu'à la fin en revalidant). Navigation libre entre questions. Toutes les réponses doivent être validées avant de terminer. Les sélections non validées et la position sont sauvegardées ; rouvrir « Reprendre ». Aucun chronomètre. Modification de bibliothèque verrouillée pendant une séance pour préserver la cohérence.
 - **Barème** : correct = +1 si ensemble de réponses exact ; incorrect = 0 ou −p (p de 0 à 1). Aucun crédit partiel dans cette version. Réglage par défaut et choix par séance. Ce n'est pas le barème officiel de Tours. Le taux de réussite est indépendant des points et basé sur les tentatives exactes.
 - **Statistiques** : toutes les tentatives validées en entraînement et les examens terminés, taux global et par cours/chapitre/notion. Les questions ratées et jamais faites concernent les questions présentes dans la bibliothèque et se basent sur la dernière tentative. Les anciennes tentatives restent après suppression/réimport. Les séances terminées sont consultables ; un entraînement abandonné conserve ses tentatives mais pas son bilan de séance. Un examen abandonné ne compte pas.
 - **Réglages** : exporter le CSV des résultats, obtenir le JSON exemple, choisir le barème, exporter ou restaurer une sauvegarde complète.
 
+## Ajouter des illustrations et mettre à jour depuis un iPad
+
+1. Dans l'application actuelle, Réglages → Exporter la sauvegarde, puis conserver le JSON dans Fichiers. Ne pas le publier sur GitHub.
+2. Télécharger l'archive de mise à jour et la décompresser dans Fichiers. Dans Safari, ouvrir le dépôt GitHub existant, branche publiée (souvent `main`). À la racine : **Add file → Upload files**. Sélectionner les sept fichiers fournis (`core.js`, `app.js`, `style.css`, `sw.js`, `FORMAT-JSON.md`, `README.md`, `exemple-banque.json`) et faire un seul **Commit changes**. Ils remplacent les fichiers du même nom. Ne pas créer un nouveau dépôt et ne pas supprimer `index.html`, `icons/` ou le manifest. Les tests sont facultatifs pour la publication.
+3. Créer le dossier `images/derm/` si absent : **Add file → Create new file**, saisir `images/derm/.keep`, enregistrer. Ouvrir ce dossier puis **Add file → Upload files** ; choisir les JPEG/PNG/WebP dans Fichiers et valider. Pour la démo, créer de même `images/demo/.keep` et y ajouter un JPEG nommé exactement `exemple.jpg` (non fourni).
+4. Attendre la fin du déploiement dans l'onglet Actions ou Settings → Pages. Fermer toutes les fenêtres de l'application et de son site, rouvrir l'icône avec Internet ; fermer et rouvrir encore si l'ancien service worker est toujours actif. Ne pas effacer les données du site. La version de banque reste 1 ; IndexedDB reste intact.
+5. Importer ou réimporter une banque version 1 avec les mêmes IDs et le nouveau champ `images`, par exemple :
+
+```json
+"images": [{"src":"images/derm/q001.jpg","alt":"Vue rapprochée de la peau","legende":"Photo 1"}]
+```
+
+Voir `FORMAT-JSON.md` pour les contraintes (six images maximum, chemins relatifs sûrs, alt obligatoire). Préférer JPEG, côté le plus long 1600 px max, qualité 80–85 %, environ 200–400 Ko. Toucher une photo pour l'agrandir, pincer ou utiliser +/− puis Fermer. Une photo introuvable est signalée sans empêcher de répondre.
+
+Les images relatives restent sous `images/` dans le dépôt ; le JSON/IndexedDB ne contient que les chemins et métadonnées. Le cache `qcm-medecine-images-v1` conserve les photos chargées avec succès sous contrôle du service worker lors des mises à jour du cache de l'application. Pour vérifier hors connexion, ouvrir d'abord les questions en ligne, faire défiler jusqu'aux images (chargement différé), puis passer en mode avion et les rouvrir. Une photo non encore chargée, ou évincée par iOS, peut être indisponible. Renommer une photo modifiée (ex. `q001-v2.jpg`) et mettre à jour le JSON : le cache est prioritaire. La sauvegarde JSON ne transfère pas le cache ni les fichiers relatifs ; conserver le dossier d'images séparément et charger les photos en ligne sur chaque appareil.
+
+**Confidentialité :** le dépôt et les images GitHub Pages sont publics. Ne téléverser que des illustrations autorisées à la diffusion, jamais des photos cliniques identifiables, données personnelles ou contenus de cours non autorisés. Une suppression du dépôt ne garantit pas la disparition de copies ou caches.
+
 ## Sauvegarde, restauration et confidentialité
 
-Toutes les données de travail sont enregistrées dans IndexedDB, localement. Les fichiers de l'application seuls sont hébergés. Aucun envoi de banque vers un serveur, aucune télémétrie, aucune API. Les sauvegardes JSON contiennent aussi les corrections, images, résultats et éventuellement une séance en cours : ne pas les publier.
+Toutes les données de travail sont enregistrées dans IndexedDB, localement. Les fichiers de l'application et les illustrations relatives volontairement publiées sont hébergés. Aucun envoi de banque vers un serveur, aucune télémétrie, aucune API. Les sauvegardes JSON contiennent aussi les corrections, images intégrées, chemins et métadonnées des images relatives (pas leurs fichiers), résultats et éventuellement une séance en cours : ne pas les publier.
 
 1. Dans Réglages → Exporter la sauvegarde, enregistrer le fichier JSON dans Fichiers, idéalement iCloud Drive ou une autre copie indépendante. Faire ceci régulièrement et avant les mises à jour.
 2. Sur l'autre appareil, ouvrir l'application installée → Réglages → Restaurer, choisir ce fichier, vérifier le résumé et confirmer. La restauration remplace les données locales (pas de fusion). Pour transférer dans l'autre sens, exporter d'abord la version la plus récente. Les deux appareils ne se synchronisent pas automatiquement.
@@ -41,7 +59,7 @@ Toutes les données de travail sont enregistrées dans IndexedDB, localement. Le
 ## Architecture et maintenance
 
 - `index.html` : interface HTML ; `style.css` : design responsive ; `app.js` : affichage, interactions, IndexedDB et import/export ; `core.js` : validation, filtres, barème, séances, statistiques, sauvegarde ; `sw.js` : cache hors connexion ; `manifest.webmanifest` et `icons/` : installation.
-- Sans dépendance ni compilation. Service worker limité à son périmètre, cache versionné, pas de suppression de l'IndexedDB lors des mises à jour. Pour une nouvelle version, changer `CACHE` dans `sw.js` et mettre en ligne les fichiers ensemble. Fermer les anciennes fenêtres puis rouvrir avec Internet pour activer le nouveau service worker. Si une future version modifie le schéma, prévoir une migration explicite ; cette version ne dispose pas encore de migrations de schéma futur.
+- Sans dépendance ni compilation. Service worker limité à son périmètre, cache versionné, pas de suppression de l'IndexedDB lors des mises à jour. Pour une nouvelle version, changer `CACHE` dans `sw.js` et mettre en ligne les fichiers ensemble ; ne pas supprimer le cache indépendant `qcm-medecine-images-v1`. Fermer les anciennes fenêtres puis rouvrir avec Internet pour activer le nouveau service worker. Si une future version modifie le schéma, prévoir une migration explicite ; cette version ne dispose pas encore de migrations de schéma futur.
 - IndexedDB utilise un enregistrement transactionnel versionné (verrou de révision en cas de fenêtres concurrentes), simple à sauvegarder. Les séances conservent leurs questions telles qu'elles existaient au moment de la séance, ce qui peut augmenter le volume au fil des années, particulièrement pour les images. Il est conseillé de compresser les images. Limite d'import : 100 Mio par banque. La restauration dépend de la mémoire et du stockage disponibles. Les corrections sont échappées à l'affichage ; les images externes sont interdites.
 
 ## Test local et tests automatiques

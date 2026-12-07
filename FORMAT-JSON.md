@@ -42,12 +42,46 @@ Un fichier UTF-8 contient **un cours** et sa banque complète. Pour plusieurs co
 - `image`: facultatif, `null` ou objet `{"data":"data:image/png;base64,...","alt":"Description du schéma"}`. PNG/JPEG/WebP/GIF encodé en base64, maximum environ 5 Mo par image, texte alternatif obligatoire. Pas de lien externe ni SVG. Pour limiter le stockage, compresser les images et éviter les longues banques illustrées. L'image doit être utilisable sans Internet. Le validateur vérifie le format de la chaîne, pas la qualité ou la véracité de son contenu.
 - Taille maximale par banque importée : 100 Mio. La restauration d’une sauvegarde dépend de la mémoire et du stockage disponibles sur l’appareil.
 
+## Images dans le dépôt (nouveau, application 1.1)
+
+Ajouter à une question un champ facultatif `images` :
+
+```json
+"images": [
+  {"src":"images/derm/q001.jpg","alt":"Vue rapprochée de la peau","legende":"Photo 1"},
+  {"src":"images/derm/q001-detail.webp","alt":"Détail de la lésion"}
+]
+```
+
+- `images` : tableau de 0 à 6 objets ; six illustrations maximum au total, y compris une éventuelle ancienne `image` base64. Omettre le champ ou fournir `[]` si aucune photo.
+- `src` : chemin relatif à la racine du dépôt/site, commençant exactement par `images/`, extension `.jpg`, `.jpeg`, `.png` ou `.webp` (majuscules admises). Longueur maximale 512 caractères. Chaque segment commence par lettre ASCII, chiffre, `_` ou `-` ; ensuite lettres, chiffres, `_`, `-`, `.` sont autorisés. Pas d'espaces, accents, `%`, `?`, `#`, `\`, `:`, `..`, `//`, ni `http` (même en majuscules). Pas de chemin absolu, URL externe ou SVG. Respecter les majuscules/minuscules du nom réel sur GitHub.
+- `alt` : texte non vide obligatoire, descriptif et neutre, sans révéler le diagnostic. `legende` : texte facultatif, sans réponse ni indice involontaire.
+- Le champ historique `image` reste accepté sans modification des anciennes banques ou sauvegardes. Si les deux champs coexistent, l'image historique s'affiche d'abord, puis les chemins dans l'ordre du tableau. Les chemins et métadonnées seuls sont enregistrés dans IndexedDB ; les fichiers restent dans le dépôt et dans le cache du navigateur après chargement réussi.
+- L'import vérifie la syntaxe, pas l'existence des fichiers : une photo manquante affiche « Image introuvable : chemin » sans bloquer la question. En entraînement, examen et bilan, toucher la photo pour l'agrandir, pincer ou utiliser les boutons de zoom.
+
+Structure à créer dans le dépôt :
+
+```text
+qcm-medecine/
+  index.html
+  images/
+    derm/
+      q001.jpg
+      q001-detail.webp
+    demo/
+      exemple.jpg
+```
+
+Le fichier `images/demo/exemple.jpg` de la question 7 de la banque d'exemple n'est pas fourni : ajoutez vous-même un JPEG à ce chemin. Préférer JPEG, 1600 px maximum sur le côté le plus long, qualité 80–85 %, environ 200–400 Ko par photo (préserver les détails médicaux utiles). Le cache des images fonctionne seulement après chargement effectif en ligne sous le contrôle du service worker ; les photos non encore chargées ne sont pas garanties hors connexion. Utiliser un nouveau nom de fichier si une photo change pour éviter l'ancienne version en cache. Les sauvegardes ne contiennent pas les fichiers référencés : conserver une copie indépendante du dossier `images/`.
+
+Attention : GitHub Pages et un dépôt public rendent ces photos accessibles à d'autres personnes. Ne jamais publier de photos de patients identifiables, données de santé personnelles ou illustrations sans autorisation de diffusion.
+
 ## Réimportation et identifiants
 
 Un même ID de cours remplace le contenu complet du cours après aperçu et confirmation. Conserver les IDs des questions inchangées. Les questions retirées disparaissent de la bibliothèque, mais leurs tentatives restent dans les statistiques historiques. Une question substantiellement nouvelle doit recevoir un nouvel ID : les anciennes tentatives attachées au même ID sont conservées même si la correction change (un avertissement apparaît). Un ID déjà utilisé dans un autre cours ou son historique est refusé. Un doublon dans la banque fait échouer tout l'import. Un titre identique avec un autre ID peut désigner un autre cours : l'identité repose sur les IDs, pas les titres. L’aperçu signale aussi les mêmes nom/UE/matière avec un autre ID, ainsi que les énoncés identiques dans une banque. Ces similarités sont des avertissements non bloquants.
 
 ## Prompt à donner à ChatGPT pour générer une banque
 
-> À partir uniquement du ronéo fourni, génère une banque de QCM de médecine au format JSON version 1 suivant la spécification jointe. Crée un fichier JSON UTF-8 téléchargeable, sans Markdown autour du contenu. Un seul cours par fichier. Attribue des IDs stables et uniques : préfixe du cours puis numéro de question. Pour une mise à jour, conserve les IDs des questions inchangées et fournis la banque complète. Alterne réponses uniques, multiples et cas cliniques si pertinents, varie les difficultés, utilise 5 propositions A–E, précise les réponses correctes, explique la correction et les propositions fausses en te fondant exclusivement sur le ronéo. N'invente ni page, ni source, ni justification ; laisse la source vide si inconnue. Vérifie la cohérence du JSON et des réponses avant de rendre le fichier. N'invente pas de données cliniques présentées comme réelles. N'inclus une image que si elle est réellement fournie sous forme base64 compatible. Utilise exactement les noms de champs et valeurs définis dans la spécification.
+> À partir uniquement du ronéo fourni, génère une banque de QCM de médecine au format JSON version 1 suivant la spécification jointe. Crée un fichier JSON UTF-8 téléchargeable, sans Markdown autour du contenu. Un seul cours par fichier. Attribue des IDs stables et uniques : préfixe du cours puis numéro de question. Pour une mise à jour, conserve les IDs des questions inchangées et fournis la banque complète. Alterne réponses uniques, multiples et cas cliniques si pertinents, varie les difficultés, utilise 5 propositions A–E, précise les réponses correctes, explique la correction et les propositions fausses en te fondant exclusivement sur le ronéo. N'invente ni page, ni source, ni justification ; laisse la source vide si inconnue. Vérifie la cohérence du JSON et des réponses avant de rendre le fichier. N'invente pas de données cliniques présentées comme réelles. Si je fournis une liste de chemins d’images, utilise exclusivement ces chemins exacts dans le champ facultatif images (0 à 6 illustrations au total, src, alt neutre obligatoire, legende facultative). N’invente jamais de chemin ni de diagnostic visible dans alt ou legende ; n’encode pas ces fichiers en base64. Omet images si aucun chemin n’est fourni. L’ancien champ image base64 reste possible uniquement si je fournis réellement une image compatible et le demande explicitement. Utilise exactement les noms de champs et valeurs définis dans la spécification.
 
 Les réponses générées par une IA peuvent être erronées : vérifie les corrections médicales dans le ronéo. La banque d'exemple n'est pas un cours officiel de Tours.
