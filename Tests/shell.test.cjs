@@ -1,0 +1,11 @@
+/* Simulated service-worker environment: exercises install, activate and offline routes.
+   Not a substitute for testing service-worker lifecycle in a real browser. */
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const root=path.resolve(__dirname,'..'),scope='https://example.test/qcm-medecine/',listeners={},stores=new Map();let offline=false,claimed=false;
+const urlOf=r=>new URL(typeof r==='string'?r:r.url,scope).href;
+const caches={async open(name){if(!stores.has(name))stores.set(name,new Map());const m=stores.get(name);return {async addAll(files){for(const f of files){const u=urlOf(f),rel=new URL(u).pathname.slice(new URL(scope).pathname.length)||'index.html';m.set(u,fs.readFileSync(path.join(root,rel)));}},async match(r){return m.get(urlOf(r));}};},async keys(){return [...stores.keys()];},async delete(n){return stores.delete(n);}};
+const self={location:{origin:'https://example.test'},registration:{scope},clients:{async claim(){claimed=true;}},addEventListener(n,fn){listeners[n]=fn;}};
+vm.runInNewContext(fs.readFileSync(path.join(root,'sw.js'),'utf8'),{self,caches,URL,fetch:async()=>{if(offline)throw Error('offline');return Buffer.from('network');}});
+async function lifecycle(n){let result;listeners[n]({waitUntil(p){result=p;}});return result;}
+async function request(url,mode='cors',method='GET'){let result;listeners.fetch({request:{url,mode,method},respondWith(p){result=p;}});return result;}
+(async()=>{await caches.open('qcm-medecine-shell-old');await caches.open('unrelated');await lifecycle('install');assert.equal(stores.get('qcm-medecine-shell-v1').size,10);await lifecycle('activate');assert(claimed);assert(!stores.has('qcm-medecine-shell-old'));assert(stores.has('unrelated'));offline=true;assert((await request(scope,'navigate')).toString().includes('QCM Médecine'));for(const name of ['app.js','style.css','core.js','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','exemple-banque.json','FORMAT-JSON.md'])assert((await request(scope+name)).length>0);assert.equal(await request('https://outside.test/'),undefined);assert.equal(await request(scope+'app.js','cors','POST'),undefined);console.log('PASS service worker simulé : précache, nettoyage ciblé, navigation et ressources hors ligne');})().catch(e=>{console.error(e);process.exit(1);});
