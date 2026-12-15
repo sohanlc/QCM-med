@@ -1,8 +1,8 @@
 /* Increment CACHE on each published app-shell update. IndexedDB is independent. */
-const CACHE='qcm-medecine-shell-v4';
+const CACHE='qcm-medecine-shell-v5';
 const IMAGE_CACHE='qcm-medecine-images-v1';
 const FILES=['./','./index.html','./style.css','./core.js','./app.js','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./exemple-banque.json','./FORMAT-JSON.md'];
-self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll(FILES);})()));
+self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll(FILES.map(url=>new Request(new URL(url,self.registration.scope),{cache:'reload'})));await self.skipWaiting();})()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const name of await caches.keys())if(name.startsWith('qcm-medecine-shell-')&&name!==CACHE)await caches.delete(name);await self.clients.claim();})()));
 self.addEventListener('fetch',event=>{const r=event.request,u=new URL(r.url);if(r.method!=='GET'||u.origin!==self.location.origin||!u.href.startsWith(self.registration.scope))return;event.respondWith((async()=>{const relative=u.pathname.slice(new URL(self.registration.scope).pathname.length);
 if(relative.startsWith('images/')&&r.mode!=='navigate'&&!u.search&&!u.hash&&/^images\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:jpe?g|png|webp)$/i.test(relative)&&!relative.includes('..')&&!/http/i.test(relative)){
