@@ -43,5 +43,34 @@ function validateBackup(raw){const fail=m=>{throw Error('Sauvegarde invalide : '
 const sids=new Set(), expected=new Map();function checkSession(t,active){if(!obj(t)||!id(t.id)||sids.has(t.id)||!['training','exam'].includes(t.mode)||!validDate(t.startedAt)||!(active?t.finishedAt===null:validDate(t.finishedAt))||!settingsValid(t.settings)||!Array.isArray(t.items)||!t.items.length||!obj(t.answers)||!obj(t.drafts)||!Number.isInteger(t.index)||t.index<0||t.index>=t.items.length)fail('séance invalide');sids.add(t.id);const keys=new Set();for(const it of t.items){if(!obj(it)||!id(it.courseId)||!obj(it.question))fail('question de séance invalide');const q=it.question,k=key(it.courseId,q.id);if(keys.has(k))fail('question répétée dans une séance');keys.add(k);const v=validateBank({version:1,cours:{id:it.courseId,ue:q.ue,matiere:q.matiere,nom:q.cours},questions:[q]});if(v.errors.length)fail(v.errors[0]);it.question=v.course.questions[0];}for(const [i,a] of Object.entries(t.answers)){if(!/^(0|[1-9]\d*)$/.test(i)||!t.items[i]||!obj(a)||!validDate(a.at)||!validSelection(t.items[i].question,a.selected))fail('réponse de séance invalide');const sc=score(t.items[i].question,a.selected,t.settings);if(a.correct!==sc.correct||a.points!==sc.points)fail('score incohérent');if(!active||t.mode==='training'){const x=attemptFor(t,Number(i),a);expected.set(x.id,x);}}for(const [i,a] of Object.entries(t.drafts)){if(!/^(0|[1-9]\d*)$/.test(i)||!t.items[i]||!Array.isArray(a)||(!a.length?false:!validSelection(t.items[i].question,a))||(t.mode==='training'&&t.answers[i]))fail('brouillon invalide');}if(!active&&(Object.keys(t.answers).length!==t.items.length||Object.keys(t.drafts).length))fail('séance terminée incomplète');}
 for(const t of s.sessions)checkSession(t,false);if(s.active)checkSession(s.active,true);const aids=new Set();for(const a of s.attempts){if(!obj(a)||!id(a.id)||aids.has(a.id)||!id(a.sessionId)||!id(a.courseId)||!id(a.questionId)||!validDate(a.at)||!Array.isArray(a.selected)||!a.selected.length||!unique(a.selected)||a.selected.some(x=>typeof x!=='string'||x.length!==1||!LETTERS.includes(x))||typeof a.correct!=='boolean'||!Number.isFinite(a.points)||!settingsValid(a.settings)||!validStoredPoints(a)||!['ue','matiere','cours','chapitre','notion'].every(k=>str(a[k])))fail('tentative invalide');aids.add(a.id);const e=expected.get(a.id);if(e&&Object.keys(e).some(k=>JSON.stringify(e[k])!==JSON.stringify(a[k])))fail('tentative et séance incohérentes');if(!e&&sids.has(a.sessionId))fail('tentative orpheline dans une séance connue');}for(const k of expected.keys())if(!aids.has(k))fail('tentative manquante');s.revision=0;return s;}
 function deleteCourse(s,cid){s.courses=s.courses.filter(c=>c.id!==cid);/* Historical sessions and attempts stay intact by design. */}
-const api={VERSION,DIFFICULTIES,TYPES,LETTERS,blank,clone,uid,now,key,validateBank,importPlan,appendPlan,applyImport,score,discordances,configureP2Default,stats,lastMap,status,currentQuestions,selectQuestions,createSession,validateAnswer,finishSession,backup,validateBackup,deleteCourse,settingsValid,validImagePath,questionImages};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.QCM=api;
+// R1 patches update text and answer keys of existing questions only. Historical attempts
+// and sessions, images, IDs, course metadata and all other questions remain untouched.
+const PATCH_KEYS=['enonce','propositions','reponsesCorrectes','correction','source','difficulte'];
+function patchContent(q){return {enonce:q.enonce.trim(),propositions:q.propositions.map(p=>({id:p.id,texte:p.texte.trim(),explication:(p.explication||'').trim()})),reponsesCorrectes:[...q.reponsesCorrectes].sort(),correction:q.correction.trim(),source:(q.source||'').trim(),difficulte:q.difficulte};}
+function planQuestionPatch(state,raw){
+ if(!obj(raw)||raw.format!=='qcm-question-patch'||raw.version!==1||!Array.isArray(raw.changes)||!raw.changes.length||raw.changes.length>20000)throw Error('Format de correctif invalide.');
+ const index=new Map(), seen=new Set(), updates=[], missing=[], conflicts=[], already=[];
+ for(const c of state.courses)for(const q of c.questions)index.set(key(c.id,q.id),{c,q});
+ for(const row of raw.changes){
+  if(!obj(row)||!id(row.courseId)||!id(row.questionId)||!obj(row.before)||!obj(row.after)||[row.before,row.after].some(x=>PATCH_KEYS.some(k=>!Object.prototype.hasOwnProperty.call(x,k))||Object.keys(x).some(k=>!PATCH_KEYS.includes(k))))throw Error('Entrée de correctif invalide.');
+  const k=key(row.courseId,row.questionId);if(seen.has(k))throw Error('ID en double dans le correctif.');seen.add(k);
+  const found=index.get(k);if(!found){missing.push(row.questionId);continue;}
+  const {c,q}=found;
+  const check=x=>{const candidate={...q};for(const f of PATCH_KEYS)candidate[f]=clone(x[f]);const v=validateBank({version:1,cours:c,questions:[candidate]});if(v.errors.length)throw Error(v.errors[0]);return v.course.questions[0];};
+  const before=check(row.before), after=check(row.after);
+  const cur=JSON.stringify(patchContent(q)), old=JSON.stringify(patchContent(before)), next=JSON.stringify(patchContent(after));
+  if(cur===next){already.push(row.questionId);continue;}
+  if(cur!==old){conflicts.push(row.questionId);continue;}
+  updates.push({courseId:c.id,questionId:q.id,fields:patchContent(after),changedKey:JSON.stringify([...q.reponsesCorrectes].sort())!==JSON.stringify(after.reponsesCorrectes)});
+ }
+ return {updates,missing,conflicts,already,changedKeys:updates.filter(x=>x.changedKey).length,courses:new Set(updates.map(x=>x.courseId)).size};
+}
+function applyQuestionPatch(state,raw){
+ if(state.active)throw Error('Terminez la séance avant de modifier la bibliothèque.');
+ const p=planQuestionPatch(state,raw), m=new Map(p.updates.map(x=>[key(x.courseId,x.questionId),x.fields]));
+ for(const c of state.courses){let changed=false;c.questions=c.questions.map(q=>{const fields=m.get(key(c.id,q.id));if(!fields)return q;changed=true;return {...q,...clone(fields)};});if(changed)c.updatedAt=now();}
+ return p;
+}
+
+const api={planQuestionPatch,applyQuestionPatch,VERSION,DIFFICULTIES,TYPES,LETTERS,blank,clone,uid,now,key,validateBank,importPlan,appendPlan,applyImport,score,discordances,configureP2Default,stats,lastMap,status,currentQuestions,selectQuestions,createSession,validateAnswer,finishSession,backup,validateBackup,deleteCourse,settingsValid,validImagePath,questionImages};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.QCM=api;
 })(globalThis);
