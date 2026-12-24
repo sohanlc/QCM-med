@@ -16,3 +16,6 @@ dialog.image-dialog{width:min(980px,calc(100% - 20px));max-height:94dvh;overflow
 dialog.image-dialog #modal-content{padding:clamp(12px,2.5vw,24px)}
 dialog.image-dialog #modal-content .image-toolbar.actions{margin-top:0;justify-content:flex-start}
 dialog.image-dialog #modal-content h2{margin-bottom:0}
+
+/* v1.2 — import cumulatif */
+.import-choice{border:1px solid var(--border,#d9e0eb);border-radius:14px;padding:14px;margin:12px 0;overflow-wrap:anywhere}.import-choice h3{margin:0 0 10px}.import-choice p{margin:10px 0}.import-choice .btn{width:100%;white-space:normal}.import-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.import-totals>div{background:var(--bg,#f6f7fb);padding:10px 5px;text-align:center;border-radius:10px}.import-totals small,.import-totals strong{display:block}.import-totals strong{font-size:1.35rem;font-variant-numeric:tabular-nums}.import-choice .notice{margin:10px 0}
