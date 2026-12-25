@@ -1,0 +1,601 @@
+'use strict'
+const $=s=>document.querySelector(s), view=$('#view'), modal=$('dialog'), C=window.QCM,E=Engine
+const esc=x=>String(x??'').replace(/[<>&"']/g,k=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[k]))
+const norm=s=>s.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase()
+const num=x=>x==null?'—':Number(x.toFixed(2)).toLocaleString('fr-FR'), grade=x=>x==null?'—':num(x)+'/20',pc=x=>x==null?'—':num(x)+' %'
+const date=x=>new Date(x).toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'})
+const uniq=a=>[...new Set(a)], btn=(s,a,v='',cl='',extra='')=>`<button class="${cl}" data-a="${a}" data-v="${esc(v)}" ${extra}>${s}</button>`
+const path={Accueil:'M3 10L12 3 21 10V21H15V14H9V21H3Z',Bibliothèque:'M4 4V20M9 4V20M14 5L20 20',Révisions:'M6 4Q6 3 7 3H17Q18 3 18 4V21L12 17 6 21Z',Statistiques:'M5 19V12M12 19V4M19 19V8',Réglages:'M3 7H8M12 7H21M3 17H13M17 17H21M8 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M13 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0'}
+const icon=k=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${path[k]}"/></svg>`
+let db, courses=[],qs=[],byId=new Map(),owner=new Map(),lookup=new Map(),seen,errors,screen='Accueil',session,review=false,focusMode=false,globalStats=false,selected=new Set(),multi=false,search='',deep=false,week='',subject='',sort='chrono',cfg,notice,tick,blocked=false
+let state={rev:0,sem:1,fav:[],later:[],runs:[],attempts:[],theme:'auto',font:16,color:'#095edd',intro:false}
+function toast(m){clearTimeout(notice);$('#msg').textContent=m;notice=setTimeout(()=>$('#msg').textContent='',4300)}
+function pop(title,body){$('#panel').innerHTML=`<div class="line"><h2 id="heading">${esc(title)}</h2>${btn('×','close','','plain','aria-label="Fermer"')}</div>${body}`;if(!modal.open)modal.showModal();modal.scrollTop=0}
+function fail(e){console.error(e);blocked=true;$('#sync').textContent='Sauvegarde interrompue';pop('Sauvegarde interrompue',`<p>${esc(e.message)}. Exporte cette copie avant de recharger. Les données déjà enregistrées restent disponibles.</p>${btn('Exporter ma copie','export','','primary')}`)}
+const request=r=>new Promise((yes,no)=>{r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error)})
+const read=(table,k)=>request(db.transaction(table).objectStore(table).get(k))
+const official=c=>c.origin?c.origin==='annale':/annales?/i.test(c.id+' '+c.nom),wk=c=>c.week||c.id.match(/-s(\d{1,2})-/i)?.[1]||'',label=c=>(wk(c)?'S'+wk(c)+' · ':'')+c.nom
+function index(){
+ qs=[];byId.clear();owner.clear();lookup.clear()
+ for(const c of courses)for(const q of c.questions){
+ if(byId.has(q.id))throw Error('Question en double')
+ byId.set(q.id,q);owner.set(q.id,c)
+ if((c.sem||1)===state.sem)qs.push(q)}
+ ;({seen,errors}=E.analytics(state.attempts))
+}
+async function download(p,i,total,version){
+ for(let attempt=0;;attempt++){
+  try{return await loadPart(p,i,total,version)}
+  catch(e){
+   if(attempt>=2||!navigator.onLine||!(e.name==='AbortError'||e.name==='TypeError'||e.name==='SyntaxError'||e.retry))throw e
+   $('#load').textContent='Connexion interrompue · nouvel essai '+(attempt+1)+'/2 pour le fichier '+(i+1)
+   await new Promise(resolve=>setTimeout(resolve,1200*(attempt+1)))
+  }
+ }
+}
+async function loadPart(p,i,total,version){
+ version=p.revision||version;const id=partKey(p,version),old=await read('parts',id)
+ if(old&&old.length===p.courses&&old.reduce((n,c)=>n+c.questions.length,0)===p.questions)return old
+ let painted=-1;const progress=f=>{if(Math.floor(f*100)===painted)return;painted=Math.floor(f*100);$('#load').innerHTML=`Banque commune · fichier ${i+1}/${total} ${f?' · '+Math.round(f*100)+' %':''}<progress max="${total}" value="${i+f}"></progress>`}
+ progress(0)
+ const ctrl=new AbortController();let timer
+ function arm(){clearTimeout(timer);timer=setTimeout(()=>ctrl.abort(),60000)}
+ try{
+ arm();const r=await fetch(p.file,{signal:ctrl.signal,cache:'no-store'});if(!r.ok)throw Object.assign(Error('Fichier indisponible'),{retry:r.status>=500})
+ const reader=r.body.getReader(),len=+r.headers.get('Content-Length'),chunks=[];let n=0
+ while(true){let {done,value}=await reader.read();if(done)break;arm();chunks.push(value);n+=value.length;progress(len?Math.min(.99,n/len):0)}
+ const raw=new Blob(chunks),bytes=new Uint8Array(await raw.slice(0,2).arrayBuffer())
+ const data=await new Response(bytes[0]===31&&bytes[1]===139?raw.stream().pipeThrough(new DecompressionStream('gzip')):raw).json()
+ if(data.revision!==version||data.courses.length!==p.courses||data.courses.reduce((a,c)=>a+c.questions.length,0)!==p.questions)throw Error('Banque incomplète')
+ for(const c of data.courses){const v=C.validateBank({version:1,cours:c,questions:c.questions});if(v.errors.length)throw Error(v.errors[0])}
+ const tx=db.transaction('parts','readwrite');tx.objectStore('parts').put(data.courses,id);await completed(tx)
+ return data.courses
+ }finally{clearTimeout(timer)}
+}
+async function boot(){
+ try{
+ const r=indexedDB.open('qcmed-v2-beta',1);r.onupgradeneeded=()=>['parts','local'].forEach(k=>r.result.createObjectStore(k))
+ db=await request(r)
+ db.onversionchange=()=>{db.close();fail(Error('Recharge la page pour ouvrir la nouvelle version'))}
+ await loadProfile()
+ apply();let m=await read('local','manifest')
+ if(!m){let response=await fetch('banque-p2-index.json');if(!response.ok)throw Error('Index indisponible');m=await response.json()}
+ if(!manifestOK(m))throw Error('Index incompatible')
+ bankManifest=m
+ courses=[]
+ for(let i=0;i<m.parts.length;i++)courses.push(...await download(m.parts[i],i,m.parts.length,m.revision))
+ if(courses.length!==m.courses)throw Error('Cours manquants')
+ await request(db.transaction('local','readwrite').objectStore('local').put(m,'manifest'))
+ courses.push(...(await read('local','custom')||[]));index()
+ await protect();if(blocked)return;await recoverLegacy();if(blocked)return;readyApp=true
+ if(navigator.onLine)setTimeout(()=>checkBank(),1200)
+ $('#load').textContent='';$('#sync').textContent='●  Stockage local · QCMed'
+ go('Accueil')
+ if(legacyWarning)pop('Ancienne progression détectée',"<p>La reprise automatique n’a pas abouti. Les données d’origine sont conservées. Tu peux exporter la copie V1 depuis les réglages.</p>"+btn('Exporter la V1','legacyExport'));else if(!state.intro)welcome(0);if(state.newIds?.length)toast(state.newIds.length+' nouveaux cours disponibles')
+ if('serviceWorker'in navigator&&!['127.0.0.1','localhost'].includes(location.hostname))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(watchVersion).catch(()=>toast('Accès hors connexion indisponible'))
+ }catch(e){console.error(e);$('#load').innerHTML=`<h2>Chargement interrompu</h2>${esc(e.message)}<p>Les fichiers terminés restent sur cet appareil.</p>${btn('Réessayer','reload','','primary')}`}
+}
+function welcome(i){
+ const steps=[['Bienvenue sur QCMed','Les 3 140 questions du semestre 1 sont prêtes. Choisis une matière ou lance une série depuis l’accueil.'],['À ton rythme','Les questions inédites passent en premier. Tu peux reprendre une séance ou la terminer en étant noté sur tes réponses validées.'],['Installer QCMed',installHelp()+'<p>Les résultats restent dans ce navigateur. Exporte ta sauvegarde avant de changer d’appareil.</p>']]
+ pop(steps[i][0],`<p>${steps[i][1]}</p><div class="line">${btn('Passer','skip')}<small>${i+1} / 3</small>${btn(i===2?'Commencer':'Suivant',i===2?'skip':'welcome',i+1,'primary')}</div>`)
+}
+function apply(){document.documentElement.dataset.mode=state.theme;document.documentElement.style.setProperty('--blue',state.color);document.documentElement.style.fontSize=state.font+'px';$('#term').value=state.sem}
+function go(page){
+ Tutor.close()
+ clearInterval(tick);modal.close();screen=page;session=null;review=false;focusMode=false
+ document.body.className='';$('#crumb').textContent='QCMed   /   '+page
+ $('nav').innerHTML=Object.keys(path).map(k=>btn(icon(k)+k,'go',k,k===page?'active':'')).join('')
+ view.innerHTML=({Accueil:home,Bibliothèque:library,Révisions:revision,Statistiques:statsPage,Réglages:settings})[page]()
+ if(page==='Bibliothèque')list()
+ if(page==='Accueil'||page==='Bibliothèque')warmSearch()
+ if(page==='Accueil'&&upcoming&&!updating)setTimeout(()=>{if(screen==='Accueil')syncNow()},100)
+ window.scrollTo(0,0)
+}
+const meter=n=>`<progress max="100" value="${n}"></progress>`
+const metric=(k,v,sub)=>`<div class="metric"><small>${k}</small><strong>${v}</strong><small>${sub}</small></div>`
+function metrics(s){return `<section class="metrics">${metric('Moyenne',grade(s.grade),'Toutes les tentatives')}${metric('Maîtrise',pc(s.mastery),'Réponses justes')}${metric('Progression',pc(s.progress),s.done+' / '+s.count+' questions')}${metric('À découvrir',s.count-s.done,'Questions inédites')}</section>`}
+const isSem=r=>r.sem===state.sem, current=()=>courses.filter(c=>(c.sem||1)===state.sem)
+function pending(){let a=state.runs.filter(r=>!r.end&&isSem(r));return !a.length?'':`<h2>Reprendre</h2>${a.map(r=>`<div class="row"><div><b>${esc(r.name)}</b><small>${E.summary(r).n} / ${r.ids.length} validées · ${pc(Math.round(100*E.summary(r).n/r.ids.length))} · ${r.exam?'Examen':'Entraînement'}</small></div>${btn('Reprendre','resume',r.id)}</div>`).join('')}`}
+const subjects=()=>uniq(current().map(c=>c.matiere)).sort()
+function emptyTerm(){
+ return '<section><h2>Semestre '+state.sem+'</h2><p>Aucun cours disponible pour le moment. Les séances et les statistiques de chaque semestre restent séparées.</p><div class="tools">'+btn('Passer au semestre '+(3-state.sem),'swapTerm','','primary')+btn('Gestion des données','go','Réglages')+'</div></section>'
+}
+function quickSetup(){
+ pop('Séance express',`<p>Combien de temps as-tu ?</p><div class="tools">${[5,10,20,30].map(m=>btn(m+' min','budget',m,m===10?'on':'','aria-pressed="'+(m===10)+'"')).join('')}</div>
+ <label>Matière<select id="quickSubject"><option value="">Toutes les matières</option>${opts(subjects())}</select></label>
+ ${current().some(official)?'<label><input id="quickAnn" type="checkbox"> Inclure les annales</label>':''}
+ <section id="estimate" aria-live="polite"></section>
+ <small>Environ une minute par question, sans chronomètre. Priorité aux erreurs, puis aux questions à revoir. Les réponses partielles et les anciennes révisions passent avant les inédites.</small>
+ ${btn('Démarrer','quickStart','','primary full','id="quickGo"')}`)
+ quickUpdate(10)
+}
+let budget=10,quickItems=[]
+function quickUpdate(m=budget){
+ budget=m
+ for(const el of document.querySelectorAll('[data-a="budget"]')){
+  const on=+el.dataset.v===m
+  el.classList.toggle('on',on);el.setAttribute('aria-pressed',String(on))
+ }
+ const subject=$('#quickSubject').value
+ const pool=current().filter(c=>(!subject||subject===c.matiere)&&(!official(c)||$('#quickAnn')?.checked)).flatMap(c=>c.questions)
+ quickItems=E.plan(pool,seen,errors,new Set(state.later),m)
+ const n=quickItems.length,old=quickItems.filter(q=>seen.has(q.id)).length
+ $('#estimate').textContent=n?n+' question'+(n>1?'s':'')+' · '+old+' déjà vues · '+(n-old)+' inédites':'Aucune question avec cette sélection.'
+ $('#quickGo').disabled=!n
+}
+function home(){
+ if(!qs.length)return '<h1>Accueil</h1>'+emptyTerm()
+ let s=E.stats(qs,seen)
+ return `<div class="line"><h1>Mon tableau de bord</h1>${btn('＋ Nouvelle séance','new','','primary',qs.length?'':'disabled')}</div>
+ <div class="hero"><div><div class="tag">SEMESTRE ${state.sem}　 /　 ${current().length} COURS</div><h2>${s.done?'Tes révisions en cours':qs.length?'Prêt pour une série ?':'Le semestre 2 arrive bientôt'}</h2><p>${s.count?s.done+' questions réalisées sur '+s.count:'Ajoute un cours JSON depuis les réglages.'}</p>${btn('Séance express　→','quick')}</div>
+ <svg viewBox="0 0 140 140" class="ring"><circle cx="70" cy="70" r="59" stroke="#ffffff40" stroke-width="10" fill="none"/><circle cx="70" cy="70" r="59" pathLength="100" stroke="white" stroke-linecap="round" stroke-width="10" fill="none" stroke-dasharray="${s.progress} 100" transform="rotate(-90 70 70)"/><text x="70" y="77" text-anchor="middle" fill="white" font-size="24" font-weight="700">${num(s.progress)} %</text></svg></div>
+ ${metrics(s)}${pending()}<h2>Mes matières</h2><div class="tiles">${subjects().map((m,i)=>{const a=current().filter(c=>c.matiere===m),t=E.stats(a.flatMap(c=>c.questions),seen);return btn(`<span class="symbol s${i%5}">${esc(m.slice(0,2))}</span><div><b>${esc(m)}</b><small>${a.length} cours · ${t.count} question${t.count===1?'':'s'}</small>${meter(t.progress)}</div>›`,'subject',m,'tile')}).join('')}</div>
+ <div class="line"><h2>Derniers cours</h2>${btn('Tout voir','go','Bibliothèque','plain')}</div>${current().filter(c=>!official(c)).sort((a,b)=>(b.custom||0)-(a.custom||0)||+wk(b)-wk(a)).slice(0,3).map(row).join('')}`
+}
+
+
+function row(c){
+ const s=E.stats(c.questions,seen),on=selected.has(c.id)
+ return btn(`${multi?' <span class="box">'+(on?'✓':'')+'</span>':''}<div><b>${esc(label(c))} ${state.newIds?.includes(c.id)?'<span class="pill">Nouveau</span>':''}</b><small>${esc(c.matiere)} · ${s.count} question${s.count===1?'':'s'} · ${grade(s.grade)} · Maîtrise ${pc(s.mastery)}</small></div><div class="done">${pc(s.progress)}${meter(s.progress)}</div>${multi?'':'›'}`,'course',c.id,'row course '+(on&&multi?'on':''))
+}
+const opts=(a,v)=>a.map(k=>`<option ${String(k)===String(v)?'selected':''} value="${esc(k)}">${esc(k)}</option>`).join('')
+function library(){
+ if(!qs.length)return '<h1>Bibliothèque</h1>'+emptyTerm()
+ return `<div class="line"><h1>Bibliothèque</h1>${btn(multi?'Annuler':'Sélectionner','multi')}</div>
+ <div class="tools"><input type="search" id="search"  placeholder="Rechercher un cours, une matière, S38…" value="${esc(search)}" aria-label="Rechercher"><label><input id="deep" type="checkbox" ${deep?'checked':''}> Dans les questions</label></div>
+ <div class="tools"><select id="subject" aria-label="Matière"><option value="">Toutes les matières</option>${opts(subjects(),subject)}</select>
+ ${btn(weekLabel(),'weeks','','','id="weeksBtn"')}
+ <select id="sort" aria-label="Tri">${Object.entries({chrono:'Chronologie',recent:'Nouveautés',alpha:'A → Z',progress:'Progression',grade:'Moyenne'}).map(([v,s])=>`<option value="${v}" ${sort===v?'selected':''}>${s}</option>`).join('')}</select>
+ ${btn('Annales','papers')}${multi?btn('Tout sélectionner','all'):''}</div><div id="rows"></div><div id="choose"></div>`
+}
+function match(q,word){
+ if(!lookup.has(q.id))lookup.set(q.id,norm([q.enonce,q.correction,...q.propositions.flatMap(p=>[p.texte,p.explication])].join(' ')))
+ return lookup.get(q.id).includes(word)
+}
+function filtered(){
+ const word=norm(search.trim())
+ return current().filter(c=>(!subject||c.matiere===subject)&&(!wantedWeeks.size||wantedWeeks.has(wk(c)))&&(!word||(deep?c.questions.some(q=>match(q,word)):norm(label(c)+' '+c.matiere).includes(word))))
+ .map(c=>({c,s:E.stats(c.questions,seen)})).sort((a,b)=>sort==='alpha'?a.c.nom.localeCompare(b.c.nom,'fr'):sort==='progress'||sort==='grade'?(a.s[sort]??-1)-(b.s[sort]??-1):(sort==='recent'?-1:1)*((+wk(a.c)||100)-(+wk(b.c)||100))).map(x=>x.c)
+}
+function list(){
+ if(!$("#rows"))return
+ const a=filtered()
+ const word=norm(search.trim())
+ $('#rows').innerHTML=`<small>${a.length} cours · ${a.reduce((n,c)=>n+c.questions.length,0)} questions</small>`+
+ (a.length?a.map(c=>row(c)+(deep&&word?btn('Voir les résultats du cours','indexMore',c.id,'plain'):'')).join(''):'<p>Aucun cours ne correspond aux filtres.</p>'+btn('Réinitialiser les filtres','resetList'))
+ $('#choose').innerHTML=multi&&selected.size?`<div class="dock">${btn('Commencer · '+selected.size+' cours','chosen','','primary')}</div>`:''
+}
+function showMatches(id){
+ const c=current().find(c=>c.id===id)
+ const results=c.questions.filter(q=>match(q,norm(search.trim())))
+ pop(label(c),`<p>${results.length} résultat(s) pour « ${esc(search)} »</p>${results.map(q=>btn(esc(q.enonce),'one',q.id,'row')).join('')}`)
+}
+let warmId=0
+function warmSearch(){
+ const id=++warmId
+ const input=qs.slice()
+ let pos=0
+ function slice(){
+  if(id!==warmId||session||input[0]!==qs[0])return
+  const started=performance.now()
+  while(pos<input.length&&performance.now()-started<4)match(input[pos++],'')
+  if(pos<input.length)setTimeout(slice,25)
+ }
+ if(!session&&lookup.size<qs.length)setTimeout(slice,100)
+}
+const kinds={all:'Toutes les questions',fresh:'Jamais réalisées',error:'Mes erreurs',unsure:'Mes hésitations',fav:'Favoris',later:'À revoir'}
+function passes(q,k){return k==='all'||(k==='fresh'?!seen.has(q.id):k==='error'?errors.has(q.id):k==='unsure'?!!seen.get(q.id)?.unsure:state[k].includes(q.id))}
+function hasDoubts(){return qs.some(q=>passes(q,"unsure"))}
+function revision(){
+ if(!qs.length)return '<h1>Révisions</h1>'+emptyTerm()
+ return `<div class="line"><h1>Mes révisions</h1>${btn("Séance express","quick","","primary")}</div>${pending()}<h2>Séries ciblées</h2>${['error','unsure','fav','later','fresh'].filter(k=>k!=='unsure'||hasDoubts()).map(k=>{const n=qs.filter(q=>passes(q,k)).length;return btn(esc(kinds[k])+'<b>'+n+'　›</b>','target',k,'row',n?'':'disabled')}).join('')}<h2>Examens blancs</h2>${btn('Annales et examens blancs　›','papers')} ${btn('Examen personnalisé','exam')}${state.reports?.length?btn('Mes signalements · '+state.reports.length,'reports','','row'):''}<h2>Historique</h2>${state.runs.filter(r=>r.end&&isSem(r)).map(r=>`<div class="row"><div><b>${esc(r.name)}</b><small>${date(r.end)} · ${grade(E.summary(r).grade)}</small></div>${btn('Détail','result',r.id)}</div>`).join('')||'<p>Aucune séance terminée.</p>'}`
+}
+function statsPage(){
+ if(!qs.length&&!globalStats)return '<div class="line"><h1>Statistiques</h1>'+btn('Tous les semestres','global')+'</div>'+emptyTerm()
+ let a=globalStats?courses:current(),s=E.stats(a.flatMap(c=>c.questions),seen)
+ return `<div class="line"><h1>Statistiques</h1>${btn(globalStats?'Semestre '+state.sem:'Tous les semestres','global')}</div>${metrics(s)}
+ <p>La moyenne inclut tous les essais. La maîtrise mesure la part des réponses entièrement justes. Chaque question compte une seule fois dans la progression.</p><h2>Par matière</h2>
+ ${uniq(a.map(c=>c.matiere)).sort().map(m=>{let t=E.stats(a.filter(c=>c.matiere===m).flatMap(c=>c.questions),seen);return `<div class="row"><div><b>${esc(m)}</b><small>${t.done} / ${t.count} réalisées · Maîtrise ${pc(t.mastery)}</small>${meter(t.progress)}</div><b>${grade(t.grade)}</b></div>`}).join('')}
+ <h2>Cours à retravailler</h2><small>Classés par maîtrise croissante. Choisis un cours pour le retravailler.</small>${a.map(c=>[c,E.stats(c.questions,seen)]).filter(x=>x[1].done).sort((a,b)=>a[1].mastery-b[1].mastery).map(([c,t])=>btn(`<div>${globalStats?'Semestre '+(c.sem||1)+' · ':''}${esc(label(c))}<small>${t.done} / ${t.count} réalisées · ${grade(t.grade)}</small></div><b>${pc(t.mastery)}　›</b>`,'trainCourse',c.id,'row')).join('')||'<p>Termine une première question pour afficher ton classement.</p>'}`
+}
+function settings(){return `<h1>Réglages</h1><section><h2>Apparence</h2><label class="line">Thème<select id="theme">${[['auto','Automatique'],['light','Clair'],['dark','Sombre']].map(([v,n])=>`<option value="${v}" ${state.theme===v?'selected':''}>${n}</option>`).join('')}</select></label>
+ <label class="line">Taille du texte<input type="range" min="14" max="21" value="${state.font}" id="font"></label>
+ <label class="line">Couleur principale<select id="color">${[['#095edd','Bleu médical'],['#087465','Émeraude'],['#7241bc','Violet'],['#324560','Ardoise']].map(([v,n])=>`<option value="${v}" ${state.color===v?'selected':''}>${n}</option>`).join('')}</select></label></section>
+ <section><h2>Mes données</h2><p>Tes résultats restent dans ce navigateur. Pour récupérer ceux de la bêta privée, exporte sa sauvegarde puis importe le fichier ici.</p><div class="tools">${btn('Exporter ma sauvegarde','export','','primary')}${btn('Importer un JSON','import')}</div><small>Cours personnel pour le semestre ${state.sem}, sauvegarde V1 ou QCMed. Les sauvegardes se fusionnent sans écraser tes séances.</small></section>
+ <details><summary>Outils avancés</summary>${btn('Exporter les anciennes données V1','legacyExport')}<div class="tools">${btn('Mes documents','desk-home')}${btn('Ajouter des questions','desk-read')}</div></details>${maintenance()}<section><h2>Aide</h2><details><summary>Comment installer QCMed ?</summary><p>${installHelp()} Exporte ta progression avant de changer de navigateur.</p></details>
+ <details><summary>Comment sont calculées les notes ?</summary><p>QCM : 1, 0,5, 0,2 ou 0 point pour 0, 1, 2 ou au moins 3 discordances. QRU : 1 ou 0. Une erreur à 0 ou 0,2 reste dans le carnet jusqu’à un 1/1.</p></details>
+ ${btn('Revoir la visite guidée','welcome',0)}</section>`}
+function configure(cs=current(),kind='all',exam=false,paper=false,only=null){
+ let ann=cs.every(official)
+ cfg={cs,kind,paper,only,exam:paper||exam}
+ pop(paper?'Sujet d’annales':'Nouvelle séance',`<p>${esc(cs.length===1?label(cs[0]):cs.length+' cours · Répartition équilibrée')}</p>
+ <div id="setup">${paper?'':`<label>Mode<select id="mode"><option value="practice">Entraînement · correction immédiate</option><option value="exam" ${exam?'selected':''}>Examen · correction finale</option></select></label>
+ <label>Questions<select id="kind">${Object.keys(kinds).filter(k=>k!=='unsure'||hasDoubts()).map(k=>`<option value="${k}" ${kind===k?'selected':''}>${kinds[k]}</option>`).join('')}</select></label>
+ ${ann||!cs.some(official)?'':`<label><input type="checkbox" id="ann" ${kind!=='all'&&kind!=='fresh'||cs.some(official)&&cs.length<current().length?'checked':''}> Inclure les annales</label>`}
+ <details><summary>Plus de filtres</summary>
+ <small>Combiner avec la sélection principale</small><div class="combine">${['fav','later','error'].map(k=>`<label><input class="refine" type="checkbox" value="${k}"> ${kinds[k]}</label>`).join('')}</div><label>Difficulté<select id="level"><option value="">Toutes</option>${opts(C.DIFFICULTIES)}</select></label>
+ ${!ann&&cs.some(official)?'<label><input type="checkbox" id="onlyann"> Annales uniquement</label>':''}</details>`}
+ <label id="time">Durée en minutes · 0 pour désactiver<input type="number" min="0" max="600" value="0" id="mins"></label>
+ <div id="size"><strong id="quantity"></strong><div class="rangeRow">${btn('−','rangeStep',-1,'','aria-label="Une question de moins"')}<input type="range" min="1" value="20" id="count" aria-label="Nombre de questions">${btn('+','rangeStep',1,'','aria-label="Une question de plus"')}</div></div>
+ <small id="pool"></small>${btn('Démarrer','start','','primary full','id="start"')}</div>`)
+ update(true)
+}
+function update(reset){
+ cfg.exam=cfg.paper||$('#mode').value==='exam'
+ $('#time').hidden=!cfg.exam;$('#size').hidden=cfg.paper
+ const k=$('#kind')?.value||'all',level=$('#level')?.value
+ const refine=[...document.querySelectorAll('.refine:checked')].map(e=>e.value)
+ const exclude=cfg.exam&&!cfg.paper&&cfg.cs.some(c=>!Study.eligible(c))
+ let groups=cfg.cs.filter(c=>!exclude||Study.eligible(c)).filter(c=>$('#onlyann')?.checked?official(c):!official(c)||!$('#ann')||$('#ann').checked)
+ .map(c=>c.questions.filter(q=>(!cfg.only||cfg.only.has(q.id))&&passes(q,k)&&refine.every(k=>passes(q,k))&&(!level||q.difficulte===level)))
+ cfg.groups=groups
+ let n=groups.reduce((s,g)=>s+g.length,0)
+ $('#count').max=Math.max(1,n);if(reset)$('#count').value=Math.min(n,20)
+ $('#quantity').textContent=(n?$('#count').value:0)+' question(s)'
+ $('#pool').textContent=n+(n===1?' disponible':' disponibles')+(exclude?' · Cours hors examen exclus':'')+(cfg.paper?' · Ordre du sujet conservé':' · Inédites en priorité')
+ $('#start').disabled=!n
+}
+function start(items,exam=false,mins=0,paper=false){
+ if(!items.length)return toast('Aucune question disponible')
+ let r={id:C.uid(),sem:state.sem,ids:items.map(q=>q.id),orders:items.map(q=>E.order(q,official(owner.get(q.id)))),answers:{},drafts:{},i:0,exam,paper,mins,left:mins*60000,started:C.now(),name:uniq(items.map(q=>q.matiere)).join(' · ')}
+ state.runs.unshift(r);openRun(r)
+}
+function openRun(r,readOnly=false){
+ modal.close();review=readOnly;session=r;screen='Séance';focusMode=false
+ if(!readOnly){if(r.left>0&&r.anchor)r.left=Math.max(1,r.left-(Date.now()-r.anchor));r.anchor=Date.now();save()}
+ clearInterval(tick);question();if(!readOnly&&r.left>0){tick=setInterval(clock,500);clock()}
+}
+function remaining(){return session.left>0?Math.max(0,session.left-(Date.now()-session.anchor)):0}
+function clock(){
+ if(!session||!$('#clock'))return
+ let s=Math.ceil(remaining()/1000)
+ $('#clock').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
+ if(s===0){clearInterval(tick);session.left=0;save();pop('Temps écoulé',btn('Terminer maintenant','finish')+btn('Continuer sans chrono','close','','primary'))}
+}
+
+
+function unique(q){return Study.single(q)}
+function question(){
+ Tutor.close()
+ let r=session,i=r.i,q=byId.get(r.ids[i]),c=owner.get(q.id),s=E.summary(r),imgs=C.questionImages(q)
+ document.body.className='running'+(focusMode?' focus':'')
+ $('#crumb').textContent=review?'Correction':r.exam?'Examen':'Entraînement'
+ view.innerHTML=`<div class="line"><div>${btn(review?'‹ Bilan':'‹ Quitter',review?'result':'exit',r.id,'plain')}${btn((i+1)+' / '+r.ids.length+' ▦','grid')} <b id="clock"></b></div>${btn(focusMode?'Afficher le menu':'Concentration','focus','','plain')}</div>
+ ${meter(100*s.n/r.ids.length)}
+ <div class="line"><small>${esc(c.matiere)}　/　${esc(label(c))}</small><div class="tools">${['fav','later'].map((k,j)=>btn((j?'⚑ À revoir':'★ Favori'),'flag',k,state[k].includes(q.id)?'on':'','aria-pressed="'+state[k].includes(q.id)+'"')).join('')}</div></div>
+ <div class="question ${imgs.length?'illustrated':''}">${imgs.length?`<div class="images">${imgs.map((im,j)=>btn(`<img decoding="async" src="${esc(im.src)}" alt="${esc(im.alt)}"><small>${esc(im.legende||'Agrandir')}</small>`,'zoom',j,'plain')).join('')}</div>`:''}
+ <div><span class="pill">${unique(q)?'QRU · Une seule réponse':'QCM · Une ou plusieurs réponses'}</span> <small class="inline">${esc(q.difficulte)} ${official(c)?' · Annale '+esc(c.nom.match(/\d{4}/)?.[0]||''):''}</small>
+ <h2 class="stem">${esc(q.enonce)}</h2><div id="wholeChat"></div><div id="options"></div><div id="explain"></div></div></div>
+ <div class="dock" id="bar"></div>`
+ drawAnswers();window.scrollTo(0,0)
+}
+function chatButton(id,label){
+ return btn(id?'ChatGPT ↗':'Expliquer la question avec ChatGPT ↗','chat',id,'chatLink','aria-label="'+label+'"')
+}
+function correctionReview(q,order,chosen,validated){
+ const notes=new Map(),rows=[]
+ for(const [i,id] of order.entries()){
+  const p=q.propositions.find(p=>p.id===id),truth=q.reponsesCorrectes.includes(id)
+  const status=!validated?(truth?'Vrai':'Faux'):chosen.includes(id)?(truth?'Bien cochée':'Cochée à tort'):(truth?'Oubliée':'Bien écartée')
+  const note=!owner.get(q.id)?.custom&&Tutor.detail(q,p)
+  const label='ABCDE'[i]
+  if(note){
+   if(!notes.has(note))notes.set(note,[])
+   notes.get(note).push(label)
+  }
+  const why=Tutor.reason(p)
+  rows.push('<p><b>'+label+' · '+status+'</b> — '+esc(p.texte)+(!why||/selon la clé du PDF/i.test(why)?'':'<br>'+esc(why))+'</p>')
+ }
+ const reminders=Array.from(notes,([note,letters])=>'<p><b>'+letters.join(', ')+' · À retenir</b><br>'+esc(note.explanation)+'<br><small>'+esc(note.ref)+'</small></p>')
+ return rows.join('')+reminders.join('')
+}
+function drawAnswers(){
+ let r=session,i=r.i,q=byId.get(r.ids[i]),a=r.answers[i],show=review||!r.exam&&a,chosen=r.drafts[i]||a?.selected||[],s=E.summary(r)
+ const order=r.orders[i],letter=id=>'ABCDE'[order.indexOf(id)]
+
+ $('#wholeChat').innerHTML=show?chatButton('','Expliquer toute la question dans ChatGPT'):''
+ $('#options').innerHTML=order.map(id=>{
+ const p=q.propositions.find(p=>p.id===id),checked=chosen.includes(id),truth=q.reponsesCorrectes.includes(id)
+ const cls=show?truth?checked?'right':'right omitted':checked?'wrong':'':checked?'on':''
+ const content=`<span class="box">${checked?'✓':''}</span><div class="itemBody"><b>${letter(id)}.</b> ${esc(p.texte)}`
+ if(!show)return btn(content+'</div>','answer',id,'choice '+cls,'aria-pressed="'+checked+'"')
+ const toggle=!owner.get(q.id)?.custom&&Tutor.detail(q,p)?btn('<span class="toggleWhy">Correction détaillée</span>','tutor',id,'detailToggle','aria-expanded="false" aria-controls="why-'+letter(id)+'"'):''
+ return `<div class="itemFold"><div class="choice ${cls}">${content}<span class="whyItem">${truth?'Vrai':'Faux'}${Tutor.reason(p)?' · '+esc(Tutor.reason(p)):''}</span><div class="itemActions">${toggle}${chatButton(id,'Expliquer l’item '+letter(id)+' dans ChatGPT')}</div></div></div>${toggle?`<div id="why-${letter(id)}" class="tutor" aria-live="polite" hidden></div>`:''}</div>`
+ }).join('')
+ if(show&&a?.unsure)$('#options').insertAdjacentHTML('beforeend','<small>Hésitation signalée pour cette réponse</small>')
+ $('#explain').innerHTML=show?`<section><b class="pts p${a?.points===1?1:a?.points?2:0}">${a?num(a.points)+' / 1':'Non validée'}</b><p>${esc(q.source)}</p><details class="wholeKey"><summary>Correction détaillée de la question</summary>${correctionReview(q,order,chosen,!!a)}<details><summary>Corrigé d’origine</summary><p>${esc(q.correction)}</p>${order.join('')!==q.propositions.map(p=>p.id).join('')?'<small>Repères du corrigé original　'+q.propositions.map(p=>p.id+' → '+letter(p.id)).join(' · ')+'</small>':''}</details></details>${issueButtons(q)}</section>`:''
+ drawBar(r,i,show,a,chosen,s)
+}
+function drawBar(r,i,show,a,chosen,s){
+ const last=i===r.ids.length-1
+ $('#bar').innerHTML=`${btn('‹','prev','','','aria-label="Précédent" '+(i?'':'disabled'))}<div class="score">${r.exam&&!review?s.n+(s.n===1?' validée':' validées'):`<b>${grade(s.grade)}</b><small>${s.good} justes · ${s.partial} part. · ${s.bad} fausses</small>`}</div>${!show&&(chosen.length||!r.exam)?btn(r.exam&&a?'Confirmer':'Valider ma réponse','validate',i,'primary',chosen.length?'':'disabled'):btn(last?(review?'Bilan':'Terminer'):'Suivant →','next',i,'primary')}`
+}
+function pick(el,id){
+ let r=session,i=r.i,q=byId.get(r.ids[i]);if(review||(!r.exam&&r.answers[i]))return
+ let a=r.drafts[i]||r.answers[i]?.selected||[]
+ r.drafts[i]=a.includes(id)?a.filter(x=>x!==id):unique(q)?[id]:[...a,id]
+ if(r.exam)delete r.answers[i]
+ for(let b of $('#options').children){if(b.dataset.a!=='answer')continue;let on=r.drafts[i].includes(b.dataset.v);b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));b.firstElementChild.textContent=on?'✓':''}
+ if(r.exam){drawBar(r,i,false,r.answers[i],r.drafts[i],E.summary(r))
+ const m=$('.running #view > progress');if(m)m.value=100*Object.keys(r.answers).length/r.ids.length}
+ else $('#bar .primary').disabled=!r.drafts[i].length
+ persistDraft(r)
+}
+function validate(i){
+ let r=session;if(review||r.i!==+i||(!r.exam&&r.answers[i]))return
+ let q=byId.get(r.ids[i]),selected=r.drafts[i]||r.answers[i]?.selected
+ if(!selected?.length)return
+ let a={selected,unsure:!!r.doubts?.[i],at:C.now(),...C.score(q,selected,{mode:'p2'})}
+ r.answers[i]=a;delete r.drafts[i]
+ if(!r.exam){record(r,i);const y=scrollY;drawAnswers();window.scrollTo(0,y);save()}
+ else {if(+i===r.ids.length-1&&E.summary(r).n<r.ids.length)save();next(i)}
+}
+function record(r,i){const a={...r.answers[i],id:r.id+':'+i,questionId:r.ids[i]};state.attempts.push(a);E.addAttempt(seen,errors,a)}
+function move(i){if(i<0||i>=session.ids.length)return;modal.close();session.i=i;if(!review)save();question()}
+function next(i){
+ if(session.i!==+i)return
+ if(+i<session.ids.length-1)move(+i+1)
+ else if(review)result(session)
+ else if(E.summary(session).n===session.ids.length)finish()
+ else exitRun()
+}
+function exitRun(){
+ const r=session,s=E.summary(r)
+ pop('Quitter la séance ?',`<p>${s.n} / ${r.ids.length} validées · ${r.ids.length-s.n} restantes${r.exam?'':' · '+grade(s.grade)}</p><p>Seules les réponses validées compteront dans ta note.</p>
+ ${btn('Reprendre plus tard','pause','','full')}${btn('Terminer et obtenir ma note','finish','','primary full',s.n?'':'disabled')}${btn('Abandonner la séance','abandon','','plain full')}`)
+}
+function finish(){
+ const r=session;if(!r||r.end||!Object.keys(r.answers).length)return toast('Valide au moins une question.')
+ if(r.exam){for(const i of Object.keys(r.answers))state.attempts.push({...r.answers[i],id:r.id+':'+i,questionId:r.ids[i]});({seen,errors}=E.analytics(state.attempts))}
+ r.end=C.now();r.drafts={};save();result(r)
+}
+function incorrectItems(r,page=0){
+ const mistakes=[]
+ for(const [i,a] of Object.entries(r.answers)){
+  const q=byId.get(r.ids[i])
+  for(const id of E.misses(q,r.orders[i],a))mistakes.push({q,i,id,a})
+ }
+ const rows=mistakes.slice(page*8,page*8+8).map(({q,i,id,a})=>{
+  const p=q.propositions.find(p=>p.id===id)
+  return `<section><small>Question ${+i+1} · ${esc(q.enonce)}</small><p><b>${'ABCDE'[r.orders[i].indexOf(id)]}. ${esc(p.texte)}</b></p><p>${a.selected.includes(id)?'Faux · Coché à tort':'Vrai · Oublié'} — ${esc(Tutor.reason(p))}</p>${btn('Voir la question','inspect',r.id,'plain','data-index="'+i+'"')}</section>`
+ }).join('')
+ pop('Items à revoir · '+mistakes.length,rows+`<div class="line">${page?btn('Précédents','missPage',r.id,'','data-index="'+(page-1)+'"'):''}${mistakes.length>(page+1)*8?btn('Suivants','missPage',r.id,'','data-index="'+(page+1)+'"'):''}</div>`)
+}
+function result(r){
+ go('Révisions');screen='Bilan';let s=E.summary(r),items=Object.keys(r.answers).map(i=>byId.get(r.ids[i]))
+ const breakdown=f=>uniq(items.map(f)).map(k=>{const a=Object.keys(r.answers).filter(i=>f(byId.get(r.ids[i]))===k).map(i=>r.answers[i]);return `<p>${esc(k)} · ${grade(E.summary({answers:a}).grade)} (${a.length})</p>`}).join('')
+ let previous=state.runs.find(x=>x.end&&x.end<r.end&&x.sem===r.sem&&x.name===r.name&&x.exam===r.exam)
+ view.innerHTML=`<h1>Bilan de séance</h1><div class="hero"><div><div class="tag">${esc(r.name)}</div><h2>${grade(s.grade)} · ${pc(Math.round(s.grade*5))}</h2><p>${num(s.grade*s.n/20)} points sur ${s.n} · ${r.ids.length-s.n} non évaluées</p></div></div>
+ ${state.attempts.some(a=>a.neutral&&a.id.startsWith(r.id+':'))?'<p>Note historique. Certaines réponses ont été neutralisées dans les statistiques après correction.</p>':''}<section><b>${s.good} justes　 ${s.partial} partielles　 ${s.bad} fausses</b><details><summary>Voir le détail des résultats</summary>${previous?'Séance précédente · '+grade(E.summary(previous).grade):''}<h3>Matières</h3>${breakdown(q=>q.matiere)}<h3>Cours</h3>${breakdown(q=>q.cours)}</details>
+ ${btn('Consulter la correction','review',r.id,'primary full')}${s.n>s.good?btn('Voir uniquement les items ratés','missPage',r.id,'full'):''}${Object.values(r.answers).some(a=>a.unsure)?btn('Rejouer mes hésitations','retryDoubts',r.id,'full'):''}</section><div class="tools">${btn('Nouvelle série','again',r.id)}${btn('Refaire mes erreurs','redoErrors',r.id,'',s.n===s.good?'disabled':'')}${btn('Refaire la série','repeat',r.id)}</div>`
+}
+function grid(page=Math.floor(session.i/60)){
+ let r=session,offset=60*page
+ pop('Questions',`${r.ids.length>60?'<div class="line">'+btn('‹','gridPage',page-1,'',page?'':'disabled')+(offset+1)+' – '+Math.min(offset+60,r.ids.length)+' / '+r.ids.length+btn('›','gridPage',page+1,'',offset+60<r.ids.length?'':'disabled')+'</div>':''}<div class="grid">${r.ids.slice(offset,offset+60).map((id,j)=>{let i=offset+j,a=r.answers[i];return btn((i+1)+(state.later.includes(id)?' ⚑':''),'jump',i,(a?r.exam&&!review?'on':a.points===1?'right':a.points?'mid':'wrong':'')+(r.i===i?' here':''))}).join('')}</div>`)
+}
+
+
+function exportFile(){
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([JSON.stringify({format:'qcmed-beta-2',state,custom:courses.filter(c=>c.custom)})],{type:'application/json'}))
+ link.download='QCMed-'+C.now().slice(0,10)+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+function convert(s){
+ let runs=[...s.sessions,...(s.active?[s.active]:[])].reverse().map(t=>({id:t.id,sem:1,ids:t.items.map(x=>x.question.id),orders:t.items.map(x=>x.question.propositions.map(p=>p.id)),name:uniq(t.items.map(x=>x.question.matiere)).join(' · '),answers:t.answers,drafts:t.drafts,i:Math.min(t.items.length-1,t.index),exam:t.mode==='exam',started:t.startedAt,end:t.finishedAt,mins:0,left:0}))
+ return {runs,attempts:s.attempts,fav:[],later:[]}
+}
+async function legacyData(){
+ if(indexedDB.databases&&!(await indexedDB.databases()).some(x=>x.name==='qcm-medecine'))return null
+ const old=await new Promise((resolve,reject)=>{
+  const req=indexedDB.open('qcm-medecine')
+  req.onupgradeneeded=()=>{req.transaction.abort();resolve(null)}
+  req.onsuccess=()=>resolve(req.result)
+  req.onerror=()=>reject(req.error)
+ })
+ if(!old)return null
+ try{return await request(old.transaction('state','readonly').objectStore('state').get('main'))}
+ finally{old.close()}
+}
+async function recoverLegacy(){
+ if(state.legacyDone)return
+ try{
+  const data=await legacyData()
+  if(data&&(data.attempts?.length||data.sessions?.length||data.active||data.courses?.some(c=>!courses.some(n=>n.id===c.id)))){
+   await mergeData({format:'qcm-medecine-backup',version:1,data},state.rev,true)
+   return
+  }
+  state.legacyDone=true
+  await save()
+ }catch(e){
+  legacyWarning=true
+  console.warn('Reprise V1 impossible',e.message)
+ }
+}
+async function exportLegacy(){
+ try{
+  const data=await legacyData()
+  if(!data)throw Error()
+  fileJSON('QCMed-V1',C.backup(data))
+ }catch{toast('Aucune sauvegarde V1 accessible dans ce navigateur.')}
+}
+let legacyWarning=false
+async function ingest(file){
+ if(!file||!readyApp||blocked||updating)return
+ const rev=state.rev
+ try{
+ await mergeData(JSON.parse(await file.text()),rev,false)
+ }catch(e){toast('Import impossible · '+e.message)}
+}
+async function mergeData(raw,rev,legacy){
+ let imported,add=[]
+ if(raw.format==='qcm-medecine-backup'){let s=C.validateBackup(raw);imported=convert(s);add=s.courses}
+ else if(raw.format==='qcmed-beta-2'){imported=raw.state;add=raw.custom}
+ else if(raw.cours)add=[{...raw.cours,questions:raw.questions,sem:state.sem}]
+ else throw Error('Format non reconnu')
+ const ids=new Map(byId),known=new Set(courses.map(c=>c.id)),custom=courses.filter(c=>c.custom)
+ for(const c of add){
+ const v=C.validateBank({version:1,cours:c,questions:c.questions})
+ if(v.errors.length)throw Error(v.errors[0])
+ if(known.has(c.id)){
+ if(!imported||!c.questions.every(q=>ids.has(q.id)&&owner.get(q.id)?.id===c.id))throw Error('Ce cours existe déjà ou a changé.')
+ continue}
+ if(c.questions.some(q=>ids.has(q.id)))throw Error('Identifiant de question déjà utilisé.')
+ const fresh={...v.course,week:/^([1-9]|[1-4]\d|5[0-3])$/.test(c.week)?String(c.week):'',origin:['annale','creation','variante'].includes(c.origin)?c.origin:undefined,year:String(c.year||''),sem:c.sem===2?2:1,custom:Date.now()}
+ known.add(c.id);custom.push(fresh);for(const q of fresh.questions)ids.set(q.id,q)
+ }
+ if(rev!==state.rev||session||(!legacy&&screen!=='Réglages'))throw Error('Réessaie depuis les réglages.')
+ const prev=structuredClone(state),next=structuredClone(state)
+ if(imported){
+ const okId=x=>typeof x==='string'&&x.length>0&&x.length<=250
+ const valid=a=>a&&Number.isFinite(a.points)&&a.points>=-1&&a.points<=1&&typeof a.correct==='boolean'&&Array.isArray(a.selected)&&a.selected.every(id=>typeof id==='string'&&/^[A-E]$/.test(id))
+ if(!Array.isArray(imported.runs)||!Array.isArray(imported.attempts))throw Error('Données absentes')
+ const reports=new Map((next.reports||[]).map(x=>[x.id,x]))
+ for(const v of imported.reports||[])if(ids.has(v.id)&&!reports.has(v.id)&&typeof v.type==='string'&&typeof v.note==='string')reports.set(v.id,{id:v.id,type:v.type.slice(0,80),note:v.note.slice(0,800),at:v.at})
+ next.reports=[...reports.values()]
+ for(const r of imported.runs){
+ if(!okId(r.id)||!Array.isArray(r.ids)||!Array.isArray(r.orders)||!r.answers||Array.isArray(r.answers)||!r.drafts||r.end&&!Object.keys(r.answers).length||![1,2].includes(r.sem)||typeof r.name!=='string'||!Number.isInteger(r.i)||r.i<0||r.i>=r.ids.length||!r.ids.every((id,i)=>ids.has(id)&&JSON.stringify([...r.orders[i]].sort())===JSON.stringify(ids.get(id).propositions.map(p=>p.id).sort()))||!Object.entries(r.answers).every(([i,a])=>r.ids[i]&&valid(a))||!Object.values(r.drafts).every(Array.isArray))throw Error('Séance incompatible avec la banque actuelle.')
+ }
+ if(!imported.attempts.every(a=>okId(a.id)&&valid(a)&&ids.has(a.questionId)))throw Error('Résultats incompatibles avec la banque.')
+ for(const k of ['attempts','runs']){let set=new Set(next[k].map(a=>a.id));for(let a of imported[k])if(!set.has(a.id)){set.add(a.id);next[k].push(a)}}
+ for(const k of ['fav','later'])next[k]=uniq([...next[k],...imported[k].filter(id=>ids.has(id))])
+ next.attempts.sort((a,b)=>String(a.at).localeCompare(String(b.at)))
+ next.runs.sort((a,b)=>String(b.started).localeCompare(String(a.started)))
+ }
+ if(legacy)next.legacyDone=true
+ state=next;courses=[...courses.filter(c=>!c.custom),...custom];index()
+ if(!await save([['local','beforeImport',snapshot('Avant import',prev)],['local','custom',custom]],true))return
+ if(!legacy)go('Accueil')
+ toast((legacy?'Progression V1 récupérée · ':'Import terminé · ')+(state.attempts.length-prev.attempts.length)+' nouvelles réponses')
+}
+$('#file').onchange=e=>{ingest(e.target.files[0]);e.target.value=''}
+// A drag that began inside the dialog must not dismiss it.
+function outside(box,x,y){return x<box.left||x>box.right||y<box.top||y>box.bottom}
+let backdrop=false
+modal.addEventListener('pointerdown',e=>{
+ backdrop=e.target===modal&&outside(modal.getBoundingClientRect(),e.clientX,e.clientY)
+})
+modal.addEventListener('pointercancel',()=>{backdrop=false})
+modal.addEventListener('click',e=>{
+ if(backdrop&&e.target===modal&&outside(modal.getBoundingClientRect(),e.clientX,e.clientY)){
+  e.stopPropagation()
+  modal.close()
+ }
+ backdrop=false
+})
+document.addEventListener('click',e=>{
+ if(modal.open||modal.contains(e.target))return
+ if(!e.target.closest('.itemFold'))Tutor.close()
+ const key=$('.wholeKey[open]')
+ if(key&&!key.contains(e.target))key.open=false
+},true)
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!modal.open)Tutor.close(true)
+})
+let lastAction=0,lastKind=''
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button[data-a]');if(!b||b.disabled)return
+ const {a,v}=b.dataset,run=()=>state.runs.find(x=>x.id===v)
+ if(blocked&&!['export','close','reload'].includes(a))return
+ if(!readyApp&&!['reload','close','export'].includes(a))return
+ if(a.startsWith('desk-')){e.preventDefault();Desk.handle(a.slice(5),v);return}
+ if(specialAction(a,v))return
+ if(['validate','next','start','finish','prev'].includes(a)){
+ if(lastKind===a&&(e.detail>1||Date.now()-lastAction<160))return
+ lastKind=a
+ lastAction=Date.now()}
+ switch(a){
+ case 'close':modal.close();break
+ case 'skip':state.intro=true;save();modal.close();break
+ case 'welcome':welcome(+v);break
+ case 'go':
+ if(session&&!review){pause(v);break}
+ multi=false;selected.clear();wantedWeeks.clear();subject=week=search='';deep=false;go(v);break
+ case 'subject':subject=v;wantedWeeks.clear();search=week='';multi=false;go('Bibliothèque');break
+ case 'sync':syncNow();break
+ case 'reload':location.reload();break
+ case 'multi':{const y=scrollY;multi=!multi;selected.clear();go(screen);window.scrollTo(0,y);break}
+ case 'all':filtered().forEach(c=>selected.add(c.id));list();break
+ case 'course':if(!multi&&state.newIds?.includes(v)){state.newIds=state.newIds.filter(x=>x!==v);save()}if(multi&&screen==='Bibliothèque'){selected.has(v)?selected.delete(v):selected.add(v);list()}else configure(courses.filter(c=>c.id===v));break
+ case 'chosen':configure(current().filter(c=>selected.has(c.id)));break
+ case 'one':configure([owner.get(v)],'all',false,false,new Set([v]));break
+ case 'swapTerm':switchTerm(3-state.sem);break
+ case 'trainCourse':{const c=courses.find(x=>x.id===v);if((c.sem||1)!==state.sem)switchTerm(c.sem||1);configure([c]);break}
+ case 'quick':quickSetup();break
+ case 'budget':quickUpdate(+v);break
+ case 'quickStart':if(modal.open&&quickItems.length){start(quickItems);quickItems=[]}break
+ case 'missPage':incorrectItems(run(),Number(b.dataset.index||0));break
+ case 'inspect':openRun({...run(),i:+b.dataset.index},true);break
+ case 'retryDoubts':{let r=run();start(r.ids.filter((id,i)=>r.answers[i]?.unsure).map(id=>byId.get(id)));break}
+ case 'new':configure();break
+ case 'exam':configure(current(),'all',true);break
+ case 'target':configure(current(),v);break
+
+ case 'paper':configure(current().filter(c=>c.id===v),'all',true,true);break
+ case 'global':{const y=scrollY;globalStats=!globalStats;go(screen);window.scrollTo(0,y);break}
+ case 'start':{
+ if(cfg.exam&&!$('#mins').reportValidity())break
+ const items=cfg.paper?cfg.groups.flat():E.select(cfg.groups,+$('#count').value,seen)
+ start(items,cfg.exam,cfg.exam?Math.min(600,Math.max(0,+$('#mins').value)):0,cfg.paper);break}
+ case 'focus':focusMode=!focusMode;document.body.classList.toggle('focus',focusMode);b.textContent=focusMode?'Afficher le menu':'Concentration';break
+ case 'answer':pick(b,v);break
+ case 'flag':{let id=session.ids[session.i],on=state[v].includes(id)
+ state[v]=on?state[v].filter(x=>x!==id):[...state[v],id];b.classList.toggle('on',!on);b.setAttribute('aria-pressed',String(!on));save();break}
+ case 'validate':validate(v);break
+ case 'next':next(v);break
+ case 'prev':move(session.i-1);break
+ case 'gridPage':grid(+v);break
+ case 'grid':grid();break
+ case 'jump':move(+v);break
+ case 'exit':exitRun();break
+ case 'pause':pause('Accueil');break
+ case 'finish':finish();break
+ case 'abandon':pop('Abandonner la séance ?',`<p>Les réponses déjà notées en entraînement resteront dans tes statistiques.</p>${btn('Annuler','close')}${btn('Confirmer l’abandon','discard','','primary')}`);break
+ case 'discard':state.runs=state.runs.filter(r=>r.id!==session.id);save();go('Accueil');break
+ case 'resume':openRun(run());break
+ case 'review':openRun({...run(),i:0},true);break
+ case 'result':result(run());break
+ case 'repeat':case 'redoErrors':case 'again':{
+ let r=run(),items=r.ids.filter((id,i)=>a!=='redoErrors'||r.answers[i]&&r.answers[i].points<1).map(id=>byId.get(id))
+ if(a==='again'){let groups=uniq(items.map(q=>owner.get(q.id))).map(c=>c.questions),other=groups.map(g=>g.filter(q=>!r.ids.includes(q.id)))
+ items=E.select(other.flat().length>=items.length?other:groups,items.length,seen)}
+ start(items,r.exam,r.mins,a==='repeat'&&r.paper);break}
+ case 'chat':{
+ const r=session
+ if(r&&(review||(!r.exam&&r.answers[r.i]))&&(!v||r.orders[r.i].includes(v)))Tutor.launch(byId.get(r.ids[r.i]),r.orders[r.i],v)
+ break}
+ case 'tutor':{
+ const r=session,i=r.i,q=byId.get(r.ids[i])
+ if(review||(!r.exam&&r.answers[i]))Tutor.open(q,owner.get(q.id),r,i,v,b)
+ break}
+ case 'zoom':{let im=C.questionImages(byId.get(session.ids[session.i]))[v];pop('Illustration',`<div class="zoom"><img src="${esc(im.src)}" alt="${esc(im.alt)}"></div>${btn('Zoom ×2','magnify')}`);break}
+ case 'magnify':$('.zoom img').classList.toggle('large');break
+ case 'import':$('#file').click();break
+ case 'legacyExport':exportLegacy();break
+ case 'export':exportFile();break
+ }
+})
+function pause(page){session.left=remaining();session.anchor=null;save();multi=false;selected.clear();go(page)}
+document.addEventListener('input',e=>{
+ let {id,value,checked}=e.target
+ if(id==='search'){search=value;clearTimeout(searchTimer);if(deep)searchTimer=setTimeout(()=>{if($('#rows'))list()},140);else list()}
+ if(id==='count')$('#quantity').textContent=value+' questions'
+})
+document.addEventListener('change',e=>{
+ let {id,value,checked}=e.target
+ if(id==='quickSubject'||id==='quickAnn')quickUpdate()
+ if(id==='term')switchTerm(+value)
+ if(['color','font','theme'].includes(id)){state[id]=id==='font'?+value:value;apply();save()}
+ if(id==='deep')deep=checked
+ if(id==='subject')subject=value
+ if(id==='onlyann'&&checked&&$('#ann'))$('#ann').checked=true
+ if(id==='ann'&&!checked&&$('#onlyann'))$('#onlyann').checked=false
+ if(id==='sort')sort=value
+ if(['deep','subject','week','sort'].includes(id))list()
+ if(e.target.closest('#setup'))update(false)
+})
+function switchTerm(value){
+ if(!readyApp||blocked||session&&!review){apply();return}
+ state.sem=+value;$('#term').value=String(value);if(typeof Desk!=="undefined")Desk.reset();qs=current().flatMap(c=>c.questions);lookup.clear();deep=false;multi=false;selected.clear();wantedWeeks.clear();search=subject=week='';globalStats=false;save();go('Accueil')}
+modal.addEventListener('close',()=>{if(!state.intro&&db&&readyApp){state.intro=true;save()}})
+window.addEventListener('pagehide',()=>{if(session&&!review&&session.left){session.left=remaining();session.anchor=Date.now();save()}})
+boot()
