@@ -1,0 +1,13 @@
+#qcLogin{position:fixed;inset:0;z-index:10000;overflow:auto;overscroll-behavior:contain;background:var(--bg);padding:max(32px,env(safe-area-inset-top)) 18px max(36px,env(safe-area-inset-bottom))}
+#qcLogin>section,#qcLogin>.brand,#qcLogin>small{width:min(100%,480px);margin:16px auto;display:block}
+#qcLogin>.brand{display:flex;gap:0;align-items:center;font-size:26px;font-weight:750;letter-spacing:-1px}
+#qcLogin img{margin-right:10px}
+#qcLogin section{padding:clamp(16px,4vw,26px);border:1px solid var(--edge);background:var(--paper);border-radius:20px}
+#qcLogin h1{font-size:clamp(23px,5vw,29px);line-height:1.2}
+#qcLogin p{margin:12px 0}
+#qcLogin label{display:block;margin:14px 0 6px;font-weight:600}
+#qcLogin input{display:block;width:100%;margin-top:5px;font-weight:400;font-size:16px}
+#qcLogin small{font-size:14px;line-height:1.45}
+#qcLogin a{color:var(--link);font-size:15px}
+#qcLogin #accountMessage{color:var(--link);font-size:15px}
+#qcLogin #accountMessage:empty{display:none}

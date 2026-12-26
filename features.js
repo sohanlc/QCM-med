@@ -26,8 +26,8 @@ function reportPanel(id){
  const report=state.reports?.find(x=>x.id===id)
  pop('Signaler une erreur',`<p>${esc(byId.get(id).enonce)}</p><label>Problème<select id="issueType">${opts(['Correction','Formulation','Image','Source','QRU ou QCM','Autre'],report?.type)}</select></label>
  <label>Précision facultative<textarea maxlength="800" rows="4" id="issueNote" placeholder="Indique le passage à vérifier.">${esc(report?.note)}</textarea></label>
- <small>Enregistré sur cet appareil. Tu peux exporter tes signalements depuis Mes révisions, sans transmettre tes notes.</small>
- ${btn('Enregistrer','saveIssue',id,'primary full')}${report?btn('Marquer comme résolu','resolve',id,'full'):''}`)
+ <small>Ce signalement sera transmis à l’administrateur QCMed lors de la synchronisation. N’inclus aucune donnée personnelle ou médicale.</small>
+ ${btn('Enregistrer et transmettre','saveIssue',id,'primary full')}${report?btn('Retirer de cet appareil','resolve',id,'full'):''}`)
 }
 function showReports(){
  const a=state.reports||[]
@@ -69,16 +69,18 @@ function specialAction(a,v){
  case 'mock':mockPanel(current().find(c=>c.id===v));break
  case 'mockStart':if($('#mockTime').reportValidity()){const items=pendingMock;pendingMock=null;if(items)start(items,true,+$('#mockTime').value)}break
  case 'themeRun':{const [key,i]=v.split('|'),c=current().find(c=>c.id===key);configure([c],'all',false,false,new Set(Study.themes(c)[i].ids));break}
- case 'firstCopy':read('local','firstAccountCopy').then(x=>x?fileJSON('QCMed-avant-compte',x):toast('Aucune copie avant transfert sur cet appareil.'));break
- case 'copyAccount':{const tab=window.open('https://qcmed-signalements.mossy-squid-4659.chatgpt.site/study/index.html?receive=1','_blank');if(tab)offerCopy(tab);else toast('Autorise les nouveaux onglets ou passe par ton compte QCMed.');break}
+ case 'firstCopy':read('local','accountBackup').then(x=>x?fileJSON('QCMed-avant-compte',x):toast('Aucune copie avant transfert sur cet appareil.'));break
+ case 'originalCopy':read('local','firstAccountCopy').then(x=>x?fileJSON('QCMed-premiere-copie',x):toast('Aucune copie antérieure sur cet appareil.'));break
+ case 'syncNow':accountSync.sync();break
+ case 'signOut':membership.logout();break
  case 'report':reportPanel(v);break
  case 'resolve':case 'saveIssue':{
  const items=(state.reports||[]).filter(x=>x.id!==v)
- if(a==='saveIssue')items.unshift({id:v,note:$('#issueNote').value.trim(),type:$('#issueType').value,at:C.now()})
+ if(a==='saveIssue')items.unshift({id:v,revision:bankManifest.revision,note:$('#issueNote').value.trim(),type:$('#issueType').value,at:C.now()})
  state.reports=items;save();modal.close()
  if(screen==='Révisions')go(screen)
  else if(session){const y=view.scrollTop;drawAnswers();view.scrollTop=y}
- toast(a==='resolve'?'Signalement résolu':'Signalement enregistré sur cet appareil');break}
+ toast(a==='resolve'?'Retiré de cet appareil':'Signalement enregistré · Envoi à la synchronisation');break}
  case 'reports':showReports();break
  case 'exportIssues':fileJSON('QCMed-signalements',(state.reports||[]).map(x=>({...x,source:byId.get(x.id)?.source,enonce:byId.get(x.id)?.enonce})));break
  case 'changes':historyPanel(v);break
@@ -94,42 +96,3 @@ function specialAction(a,v){
  }
  return true
 }
-
-
-
-// Copies are opt-in. The original profile remains usable without an account.
-function offerCopy(target){
- const origin='https://qcmed-signalements.mossy-squid-4659.chatgpt.site'
- let sent=false,offered=false
- const stop=()=>{clearInterval(check);window.removeEventListener('message',receive)}
- function receive(e){
-  if(e.origin!==origin||e.source!==target)return
-  if(e.data?.action==='copy-done'&&sent){
-   stop();pop('Copie terminée','<p>Les données d’origine restent accessibles ici.</p>');return
-  }
-  if(e.data?.action!=='copy-ready'||offered||!readyApp||blocked)return
-  offered=true
-  pop('Copier ma progression',`<p>Compte destinataire <b>${esc(e.data.name)}</b></p><p>${state.attempts.length} réponses · ${state.runs.length} séances · ${state.fav.length} favoris · ${state.later.length} à revoir · ${state.reports?.length||0} signalements</p><p>Vérifie que ce compte est le tien. Les résultats de la banque commune seront synchronisés. L’administrateur recevra les signalements. Les séances en cours et cours personnels seront copiés localement. Les documents joints restent ici.</p><button class="primary full" id="sendPrivate">Copier sans supprimer</button>${btn('Annuler','close','','full')}`)
-  $('#sendPrivate').onclick=async()=>{
-   try{
-    if(target.closed||blocked)throw Error()
-    $('#sendPrivate').disabled=true
-    const raw=structuredClone({format:'qcmed-beta-2',state,custom:courses.filter(c=>c.custom)})
-    const t=db.transaction('local','readwrite'),o=t.objectStore('local'),done=completed(t)
-    const exists=o.getKey('firstAccountCopy')
-    exists.onsuccess=()=>{if(exists.result===undefined)o.add(raw,'firstAccountCopy')}
-    await done
-    target.postMessage({action:'copy-profile',raw},origin)
-    sent=true
-    pop('Copie préparée','<p>Reviens dans ton compte QCMed pour valider la fusion. Les données de cet appareil sont conservées.</p>')
-   }catch{pop('Copie interrompue','<p>Les données restent ici. Tu peux conserver une copie dans Fichiers.</p>'+btn('Exporter ma sauvegarde','export'))}
-  }
- }
- window.addEventListener('message',receive)
- const check=setInterval(()=>{
-  if(target.closed)return stop()
-  if(!offered&&readyApp&&!blocked)target.postMessage({action:'copy-check'},origin)
- },650)
- setTimeout(stop,600000)
-}
-if(location.hash==='#qcmed-copy'&&window.opener)offerCopy(window.opener)

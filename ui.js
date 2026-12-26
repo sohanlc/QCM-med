@@ -57,6 +57,8 @@ async function boot(){
  const r=indexedDB.open('qcmed-v2-beta',1);r.onupgradeneeded=()=>['parts','local'].forEach(k=>r.result.createObjectStore(k))
  db=await request(r)
  db.onversionchange=()=>{db.close();fail(Error('Recharge la page pour ouvrir la nouvelle version'))}
+ if('serviceWorker'in navigator&&!['127.0.0.1','localhost'].includes(location.hostname))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(watchVersion).catch(()=>toast('Accès hors connexion indisponible'))
+ if(!await membership.select())return
  await loadProfile()
  apply();let m=await read('local','manifest')
  if(!m){let response=await fetch('banque-p2-index.json');if(!response.ok)throw Error('Index indisponible');m=await response.json()}
@@ -67,18 +69,18 @@ async function boot(){
  if(courses.length!==m.courses)throw Error('Cours manquants')
  await request(db.transaction('local','readwrite').objectStore('local').put(m,'manifest'))
  courses.push(...(await read('local','custom')||[]));index()
- await protect();if(blocked)return;await recoverLegacy();if(blocked)return;readyApp=true
+ await membership.bind();await protect();if(blocked)return;if(membership.primary())await recoverLegacy();if(blocked)return;readyApp=true
  if(navigator.onLine)setTimeout(()=>checkBank(),1200)
- $('#load').textContent='';$('#sync').textContent='●  Stockage local · QCMed'
+ $('#load').textContent='';$('#sync').textContent='Compte · Synchronisation en cours';accountSync.sync()
  const active=state.runs.find(x=>x.id===state.activeRun&&!x.end&&isSem(x))
  go(active?.tab&&Object.hasOwn(path,active.tab)?active.tab:'Accueil')
  if(active)openRun(active)
  if(legacyWarning)pop('Ancienne progression détectée',"<p>La reprise automatique n’a pas abouti. Les données d’origine sont conservées. Tu peux exporter la copie V1 depuis les réglages.</p>"+btn('Exporter la V1','legacyExport'));else if(!active&&!state.intro)welcome(0);if(state.newIds?.length)toast(state.newIds.length+' nouveaux cours disponibles')
- if('serviceWorker'in navigator&&!['127.0.0.1','localhost'].includes(location.hostname))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(watchVersion).catch(()=>toast('Accès hors connexion indisponible'))
- }catch(e){console.error(e);$('#load').innerHTML=`<h2>Chargement interrompu</h2>${esc(e.message)}<p>Les fichiers terminés restent sur cet appareil.</p>${btn('Réessayer','reload','','primary')}`}
+
+ }catch(e){$('#qcLogin')?.remove();$('main').inert=false;$('aside').inert=false;console.error(e);$('#load').innerHTML=`<h2>Chargement interrompu</h2>${esc(e.message)}<p>Les fichiers terminés restent sur cet appareil.</p>${btn('Réessayer','reload','','primary')}`}
 }
 function welcome(i){
- const steps=[['Bienvenue sur QCMed','La banque de questions est prête. Choisis une matière ou lance une série depuis l’accueil.'],['À ton rythme','Les questions inédites passent en premier. Tu peux reprendre une séance ou la terminer en étant noté sur tes réponses validées.'],['Installer QCMed',installHelp()+'<p>Les résultats restent dans ce navigateur. Exporte ta sauvegarde avant de changer d’appareil.</p>']]
+ const steps=[['Bienvenue sur QCMed','La banque de questions est prête. Choisis une matière ou lance une série depuis l’accueil.'],['À ton rythme','Les questions inédites passent en premier. Tu peux reprendre une séance ou la terminer en étant noté sur tes réponses validées.'],['Installer QCMed',installHelp()+'<p>Connecte-toi au même compte sur tes appareils pour retrouver tes résultats.</p>']]
  pop(steps[i][0],`<p>${steps[i][1]}</p><div class="line">${btn('Passer','skip')}<small>${i+1} / 3</small>${btn(i===2?'Commencer':'Suivant',i===2?'skip':'welcome',i+1,'primary')}</div>`)
 }
 function apply(){document.documentElement.dataset.mode=state.theme;document.documentElement.style.setProperty('--blue',state.color);document.documentElement.style.fontSize=state.font+'px';$('#term').value=state.sem}
@@ -266,10 +268,10 @@ function statsPage(){
  ${uniq(a.map(c=>c.matiere)).sort().map(m=>{let t=E.stats(a.filter(c=>c.matiere===m).flatMap(c=>c.questions),seen);return `<div class="row"><div><b>${esc(m)}</b><small>${t.done} / ${t.count} réalisées · Maîtrise ${pc(t.mastery)}</small>${meter(t.progress)}</div><b>${grade(t.grade)}</b></div>`}).join('')}
  <h2>Cours à retravailler</h2><small>Classés par maîtrise croissante. Choisis un cours pour le retravailler.</small>${a.map(c=>[c,E.stats(c.questions,seen)]).filter(x=>x[1].done).sort((a,b)=>a[1].mastery-b[1].mastery).map(([c,t])=>btn(`<div>${globalStats?'Semestre '+(c.sem||1)+' · ':''}${esc(label(c))}<small>${t.done} / ${t.count} réalisées · ${grade(t.grade)}</small></div><b>${pc(t.mastery)}　›</b>`,'trainCourse',c.id,'row')).join('')||'<p>Termine une première question pour afficher ton classement.</p>'}`
 }
-function settings(){return `<h1>Réglages</h1><section><h2>Mon compte QCMed</h2><p>Tu peux continuer ici sans compte. Pour copier ta progression, connecte-toi d’abord sur <a target="_blank" rel="noopener" href="https://qcmed-signalements.mossy-squid-4659.chatgpt.site/">QCMed avec compte</a>, puis reviens ici.</p>${btn('Copier vers mon compte','copyAccount','','primary')}${btn('Exporter la copie avant transfert','firstCopy')}</section><section><h2>Apparence</h2><label class="line">Thème<select id="theme">${[['auto','Automatique'],['light','Clair'],['dark','Sombre']].map(([v,n])=>`<option value="${v}" ${state.theme===v?'selected':''}>${n}</option>`).join('')}</select></label>
+function settings(){return `<h1>Réglages</h1>${membership.settings()}<section><h2>Apparence</h2><label class="line">Thème<select id="theme">${[['auto','Automatique'],['light','Clair'],['dark','Sombre']].map(([v,n])=>`<option value="${v}" ${state.theme===v?'selected':''}>${n}</option>`).join('')}</select></label>
  <label class="line">Taille du texte<input type="range" min="14" max="21" value="${state.font}" id="font"></label>
  <label class="line">Couleur principale<select id="color">${[['#095edd','Bleu médical'],['#087465','Émeraude'],['#7241bc','Violet'],['#324560','Ardoise']].map(([v,n])=>`<option value="${v}" ${state.color===v?'selected':''}>${n}</option>`).join('')}</select></label></section>
- <section><h2>Mes données</h2><p>Tes résultats restent dans ce navigateur. Pour récupérer ceux de la bêta privée, exporte sa sauvegarde puis importe le fichier ici.</p><div class="tools">${btn('Exporter ma sauvegarde','export','','primary')}${btn('Importer un JSON','import')}</div><small>Cours personnel pour le semestre ${state.sem}, sauvegarde V1 ou QCMed. Les sauvegardes se fusionnent sans écraser tes séances.</small></section>
+ <section><h2>Mes données</h2><p>Les résultats de la banque commune sont synchronisés. Les cours privés, documents et séances en cours restent sur cet appareil.</p><div class="tools">${btn('Exporter ma sauvegarde','export','','primary')}${btn('Importer un JSON','import')}</div><small>Cours personnel pour le semestre ${state.sem}, sauvegarde V1 ou QCMed. Les sauvegardes se fusionnent sans écraser tes séances.</small></section>
  <details><summary>Outils avancés</summary>${btn('Exporter les anciennes données V1','legacyExport')}<div class="tools">${btn('Mes documents','desk-home')}${btn('Ajouter des questions','desk-read')}</div></details>${maintenance()}<section><h2>Aide</h2><details><summary>Comment installer QCMed ?</summary><p>${installHelp()} Exporte ta progression avant de changer de navigateur.</p></details>
  <details><summary>Comment sont calculées les notes ?</summary><p>QCM : 1, 0,5, 0,2 ou 0 point pour 0, 1, 2 ou au moins 3 discordances. QRU : 1 ou 0. Une erreur à 0 ou 0,2 reste dans le carnet jusqu’à un 1/1.</p></details>
  ${btn('Revoir la visite guidée','welcome',0)}</section>`}
@@ -460,6 +462,7 @@ function convert(s){
  return {runs,attempts:s.attempts,fav:[],later:[]}
 }
 async function legacyData(){
+ if(readyApp&&!membership.primary())return null
  if(indexedDB.databases&&!(await indexedDB.databases()).some(x=>x.name==='qcm-medecine'))return null
  const old=await new Promise((resolve,reject)=>{
   const req=indexedDB.open('qcm-medecine')
@@ -615,7 +618,7 @@ document.addEventListener('click',e=>{
  case 'focus':focusMode=!focusMode;document.body.classList.toggle('focus',focusMode);b.textContent=focusMode?'Afficher le menu':'Concentration';break
  case 'answer':pick(b,v);break
  case 'flag':{let id=session.ids[session.i],on=state[v].includes(id)
- state[v]=on?state[v].filter(x=>x!==id):[...state[v],id];b.classList.toggle('on',!on);b.setAttribute('aria-pressed',String(!on));save();break}
+ state.flagTimes??={fav:{},later:{}};state.flagTimes[v][id]=Date.now();state[v]=on?state[v].filter(x=>x!==id):[...state[v],id];b.classList.toggle('on',!on);b.setAttribute('aria-pressed',String(!on));save();break}
  case 'validate':validate(v);break
  case 'next':next(v);break
  case 'prev':move(session.i-1);break

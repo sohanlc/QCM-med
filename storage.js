@@ -30,7 +30,7 @@ function save(extra=[],rewrite=false){
   o.put(copy,'state');o.put(copy.rev,'rev')
   for(const [table,k,v] of extra)t.objectStore(table).put(v,k)
  }
- return done
+ done.then(ok=>{if(ok&&readyApp)accountSync.schedule()});return done
  }catch(e){fail(e);return Promise.resolve(false)}
 }
 // An item click persists only the current answer. Full session snapshots follow on navigation.
