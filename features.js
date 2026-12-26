@@ -94,3 +94,35 @@ function specialAction(a,v){
 }
 
 
+
+// A one-time transfer requires a request from the private window and explicit consent.
+if(location.hash==='#qcmed-import'&&window.opener){
+ const portal='https://qcmed-signalements.mossy-squid-4659.chatgpt.site'
+ const parentWindow=window.opener
+ let confirmed=false
+ window.addEventListener('message',e=>{
+  if(e.origin!==portal||e.source!==parentWindow)return
+  if(e.data?.action==='qcmed-received'&&confirmed){
+   pop('Transfert terminé','<p>Tu peux fermer cet onglet. Tes données locales sont conservées.</p>')
+  }
+  if(e.data?.action!=='qcmed-ready'||confirmed||!readyApp||blocked)return
+  confirmed=true
+  pop('Transfert vers QCMed privé','<p>Uniquement si tu es propriétaire de l’espace QCMed privé et si tu viens d’y demander ce transfert.</p><p>Les '+(state.reports||[]).length+' signalements, leurs commentaires, les réponses validées, séances terminées, favoris et listes à revoir de la banque commune seront copiés dans le compte privé du responsable QCMed. Les originaux resteront ici.</p><button class="primary full" id="sendPrivate">Confirmer le transfert</button>'+btn('Annuler','close','','full'))
+  $('#sendPrivate').onclick=()=>{
+   const reports=(state.reports||[]).map(x=>({question:x.id,category:x.type,note:x.note,revision:x.revision||'ancienne version'}))
+   const progress=[]
+   const shared=id=>byId.has(id)&&!owner.get(id)?.custom
+   const add=(kind,entry,v,stamp=1)=>progress.push({kind,entry,payload:JSON.stringify(v),stamp})
+   for(const a of state.attempts)if(shared(a.questionId))add('attempts',a.id,a)
+   for(const r of state.runs)if(r.end&&r.ids.every(shared))add('runs',r.id,r,Date.parse(r.end)||1)
+   for(const k of ['fav','later'])for(const id of state[k])if(shared(id))add(k,id,true)
+   parentWindow.postMessage({action:'qcmed-import',reports,progress},portal)
+   pop('Transfert demandé','<p>Reviens dans ton espace privé pour vérifier la réception.</p>')
+  }
+ })
+ const checkPortal=setInterval(()=>{
+  if(confirmed||parentWindow.closed||blocked)return clearInterval(checkPortal)
+  if(readyApp)parentWindow.postMessage({action:'qcmed-check'},portal)
+ },600)
+ setTimeout(()=>clearInterval(checkPortal),180000)
+}
