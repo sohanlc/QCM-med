@@ -59,6 +59,7 @@ async function boot(){
  db.onversionchange=()=>{db.close();fail(Error('Recharge la page pour ouvrir la nouvelle version'))}
  if('serviceWorker'in navigator&&!['127.0.0.1','localhost'].includes(location.hostname))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(watchVersion).catch(()=>toast('Accès hors connexion indisponible'))
  if(!await membership.select())return
+ if(membership.isAdmin())path.Admin='M12 2L21 6V11Q21 18 12 22Q3 18 3 11V6Z M8 12L11 15L16 9'
  await loadProfile()
  apply();let m=await read('local','manifest')
  if(!m){let response=await fetch('banque-p2-index.json');if(!response.ok)throw Error('Index indisponible');m=await response.json()}
@@ -144,13 +145,22 @@ modal.addEventListener('touchend',e=>{
 },{passive:true})
 modal.addEventListener('touchcancel',()=>gesture=null)
 
+function adminPage(){
+ return `<h1>Administration</h1>
+ <section><h2>Comptes et signalements</h2>
+ <p>Invite de nouveaux membres, valide les demandes d’inscription et consulte les signalements de tous les utilisateurs.</p>
+ <a class="primary full adminLink" href="${accountPortal}/" target="_blank" rel="noopener noreferrer">Ouvrir le portail admin ↗</a>
+ <small>Le portail s’ouvre dans un nouvel onglet. Si une connexion est demandée, utilise ton compte administrateur.</small></section>
+ <section><h2>Mon compte sur cet appareil</h2><div class="tools">${btn('Mes signalements ('+(state.reports||[]).length+')','reports')}${btn('Synchroniser','syncNow')}</div></section>`
+}
 function go(page){
+ if(page==='Admin'&&!membership.isAdmin())page='Accueil'
  $('#bar')?.remove()
  Tutor.close()
  clearInterval(tick);modal.close();screen=page;session=null;review=false;focusMode=false
  document.body.className='';$('#crumb').textContent='QCMed   /   '+page
- $('nav').innerHTML=Object.keys(path).map(k=>btn(icon(k)+k,'go',k,k===page?'active':'')).join('')
- view.innerHTML=({Accueil:home,Bibliothèque:library,Révisions:revision,Statistiques:statsPage,Réglages:settings})[page]()
+ $('nav').innerHTML=Object.keys(path).map(k=>btn(icon(k)+(membership.isAdmin()&&k==='Bibliothèque'?'<span class="libLong">Bibliothèque</span><span class="libShort">Biblio</span>':k),'go',k,k===page?'active':'')).join('')
+ view.innerHTML=({Accueil:home,Bibliothèque:library,Révisions:revision,Statistiques:statsPage,Réglages:settings,Admin:adminPage})[page]()
  if(away){
  const r=state.runs.find(x=>x.id===away.id&&!x.end&&isSem(x))
  if(r)view.insertAdjacentHTML('afterbegin',btn('‹ Retour à la séance · '+(r.i+1)+' / '+r.ids.length,'backRun','','returnRun'))

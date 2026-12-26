@@ -11,3 +11,14 @@
 #qcLogin a{color:var(--link);font-size:15px}
 #qcLogin #accountMessage{color:var(--link);font-size:15px}
 #qcLogin #accountMessage:empty{display:none}
+
+.adminLink{text-align:center;padding:14px;border-radius:14px;text-decoration:none;font-weight:650}
+nav .libShort{display:none}
+@media(max-width:700px){
+ nav .libLong{display:none}
+ nav .libShort{display:inline}
+ nav:has([data-v="Admin"]) button{font-size:clamp(9px,2.52vw,12px);white-space:nowrap;letter-spacing:-.02em}
+}
+@media(max-width:700px){
+ nav:has([data-v="Admin"]) button{flex:1 1 auto;width:auto;min-width:44px}
+}

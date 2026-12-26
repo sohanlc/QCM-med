@@ -1,6 +1,6 @@
 'use strict'
 const membership=(()=>{
- let login=null,gate,old=false,linked='',checker,checking=false,selectedDB='',backupNeeded=false,priorCopy=false
+ let admin=false,login=null,gate,old=false,linked='',checker,checking=false,selectedDB='',backupNeeded=false,priorCopy=false
  const dbName='qcmed-v2-beta'
  const authStore=async(mode,operation)=>{
   const t=primary.transaction('local',mode),done=completed(t),o=t.objectStore('local')
@@ -96,6 +96,7 @@ const membership=(()=>{
    info=await mobileCall('status',{token:login.token})
    if(info.pending){pending();return false}
    if(!info.scope||info.username!==login.username)throw Error()
+   admin=info.admin===true
    login={...login,scope:info.scope,checked:Date.now()}
    await writeAuth(login)
   }catch(err){
@@ -134,5 +135,5 @@ const membership=(()=>{
  function settings(){
   return `<section><h2>Mon compte QCMed</h2><p>@${esc(login.username)}</p><p id="cloudStatus">${esc($('#sync').textContent)}</p><div class="tools">${btn('Synchroniser','syncNow','','primary')}${btn('Déconnexion','signOut')}</div><a target="_blank" rel="noopener" href="${accountPortal}/">Gérer mon compte</a>${selectedDB===dbName?btn('Exporter la copie avant inscription','firstCopy','','full'):''}${selectedDB===dbName&&priorCopy?btn('Exporter la première copie','originalCopy','','full'):''}</section>`
  }
- return {select,bind,settings,logout,primary:()=>selectedDB===dbName,scope:()=>login?.scope,token:()=>login?.token}
+ return {isAdmin:()=>admin,select,bind,settings,logout,primary:()=>selectedDB===dbName,scope:()=>login?.scope,token:()=>login?.token}
 })()
