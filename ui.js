@@ -74,7 +74,8 @@ async function boot(){
  if(navigator.onLine)setTimeout(()=>checkBank(),1200)
  $('#load').textContent='';$('#sync').textContent='Compte · Synchronisation en cours';accountSync.sync()
  const active=state.runs.find(x=>x.id===state.activeRun&&!x.end&&isSem(x))
- go(active?.tab&&Object.hasOwn(path,active.tab)?active.tab:'Accueil')
+ const resumePage=active?null:restoreAwayPage()
+ go(resumePage||runTab(active))
  if(active)openRun(active)
  if(legacyWarning)pop('Ancienne progression détectée',"<p>La reprise automatique n’a pas abouti. Les données d’origine sont conservées. Tu peux exporter la copie V1 depuis les réglages.</p>"+btn('Exporter la V1','legacyExport'));else if(!active&&!state.intro)welcome(0);if(state.newIds?.length)toast(state.newIds.length+' nouveaux cours disponibles')
 
@@ -86,6 +87,19 @@ function welcome(i){
 }
 function apply(){document.documentElement.dataset.mode=state.theme;document.documentElement.style.setProperty('--blue',state.color);document.documentElement.style.fontSize=state.font+'px';$('#term').value=state.sem}
 let away=null
+function runTab(r){
+ return r?.tab&&Object.hasOwn(path,r.tab)?r.tab:'Accueil'
+}
+function rememberAwayPage(r){
+ away={id:r.id,tab:runTab(r)}
+}
+function restoreAwayPage(){
+ const entry=history.state
+ const r=state.runs.find(x=>x.id===entry?.qcAway&&!x.end)
+ if(!r)return null
+ rememberAwayPage(r)
+ return r.sem===state.sem&&Object.hasOwn(path,entry.page)?entry.page:'Accueil'
+}
 function rememberPosition(){
  if(!session||review)return
  try{sessionStorage.setItem('qcmed-position',JSON.stringify([session.id,session.i,view.scrollTop,focusMode]))}catch{}
@@ -112,7 +126,7 @@ function returnRun(){
 function visit(page){
  const r=session
  rememberPosition()
- away={id:r.id,tab:r.tab||'Accueil'}
+ rememberAwayPage(r)
  history.replaceState({qcRun:r.id},'')
  history.pushState({qcAway:r.id,page},'')
  pause(page)
@@ -125,7 +139,7 @@ window.addEventListener('popstate',e=>{
 function pauseForForward(entry){
  const r=session
  rememberPosition()
- away={id:r.id,tab:r.tab||'Accueil'}
+ rememberAwayPage(r)
  pause(entry.page||'Accueil')
 }
 document.addEventListener('visibilitychange',()=>{
@@ -154,7 +168,9 @@ function adminPage(){
  <section><h2>Mon compte sur cet appareil</h2><div class="tools">${btn('Mes signalements ('+(state.reports||[]).length+')','reports')}${btn('Synchroniser','syncNow')}</div></section>`
 }
 function go(page){
- if(page==='Admin'&&!membership.isAdmin())page='Accueil'
+ if(!Object.hasOwn(path,page)||page==='Admin'&&!membership.isAdmin())page='Accueil'
+ const entry=history.state
+ if(away&&entry?.qcAway===away.id&&entry.page!==page)history.replaceState({...entry,page},'')
  $('#bar')?.remove()
  Tutor.close()
  clearInterval(tick);modal.close();screen=page;session=null;review=false;focusMode=false
@@ -162,9 +178,9 @@ function go(page){
  $('nav').innerHTML=Object.keys(path).map(k=>btn(icon(k)+(membership.isAdmin()&&k==='Bibliothèque'?'<span class="libLong">Bibliothèque</span><span class="libShort">Biblio</span>':k),'go',k,k===page?'active':'')).join('')
  view.innerHTML=({Accueil:home,Bibliothèque:library,Révisions:revision,Statistiques:statsPage,Réglages:settings,Admin:adminPage})[page]()
  if(away){
- const r=state.runs.find(x=>x.id===away.id&&!x.end&&isSem(x))
- if(r)view.insertAdjacentHTML('afterbegin',btn('‹ Retour à la séance · '+(r.i+1)+' / '+r.ids.length,'backRun','','returnRun'))
- else away=null
+ const r=state.runs.find(x=>x.id===away.id&&!x.end)
+ if(r&&isSem(r))view.insertAdjacentHTML('afterbegin',btn('‹ Retour à la séance · '+(r.i+1)+' / '+r.ids.length,'backRun','','returnRun'))
+ else if(!r)away=null
  }
  if(page==='Bibliothèque')list()
  if(page==='Accueil'||page==='Bibliothèque')warmSearch()
@@ -346,6 +362,7 @@ function openRun(r,readOnly=false){
  if(!readOnly){
  if(!r.tab)r.tab=Object.hasOwn(path,screen)?screen:'Accueil'
  state.activeRun=r.id
+ if(history.state?.qcAway)history.replaceState({qcRun:r.id},'')
  away=null
  }
  modal.close();review=readOnly;session=r;screen='Séance';focusMode=false
