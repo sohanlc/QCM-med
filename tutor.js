@@ -55,10 +55,19 @@ function close(focus=false){
  root.hidden=true;root.innerHTML=''
  if(focus)button.focus({preventScroll:true})
 }
+function diagram(note){
+ const spinal=note.explanation.startsWith('Distingue le corps cellulaire et le trajet')
+ const ecg=note.explanation.startsWith('L’ECG enregistre une activité électrique')
+ if(!spinal&&!ecg)return ''
+ const alt=spinal?'Le message sensitif remonte par la racine dorsale. Le message moteur sort par la racine ventrale.':'Tracé ECG schématique avec les ondes P et T et le complexe QRS.'
+ return `<svg role="img" aria-label="${alt}" viewBox="0 0 330 138" class="lessonDiagram" fill="currentColor" font-size="12" font-weight="600">${spinal?
+ '<rect x="4" y="12" width="70" height="114" rx="22" fill="currentColor" opacity=".09"/><text x="16" y="74">Moelle</text><path d="M316 67H225Q201 67 183 40H45" stroke="#148b83" stroke-width="4" fill="none"/><path d="M37 40l14-8v16Z" fill="#148b83"/><path d="M41 99H183Q201 73 225 73H309" stroke="#d27a2d" stroke-width="4" fill="none"/><path d="M320 73l-14 8V65Z" fill="#d27a2d"/><text x="81" y="27">Dorsale · sensitif</text><text x="81" y="119">Ventrale · moteur</text><text x="230" y="52">Nerf mixte</text>':
+ '<path d="M10 89H40Q53 59 66 89H110L117 100 129 28 142 114 151 89H197C216 89 222 53 239 53S261 89 281 89H320" fill="none" stroke="var(--link)" stroke-width="3" stroke-linejoin="round"/><text x="49" y="64">P</text><text x="116" y="19">QRS</text><text x="236" y="43">T</text><text x="17" y="132" font-weight="400">Tracé schématique · hors échelle</text>'}</svg>`
+}
 function open(q,c,r,i,item,button){
  if(opened?.button===button){close();return}
  const y=button.getBoundingClientRect().top
- if(opened){close();window.scrollBy(0,button.getBoundingClientRect().top-y)}
+ if(opened){close();document.querySelector('#view').scrollBy(0,button.getBoundingClientRect().top-y)}
  if(!r.orders[i].includes(item))return
  const p=q.propositions.find(x=>x.id===item)
  const note=detail(q,p)
@@ -68,7 +77,7 @@ function open(q,c,r,i,item,button){
  button.setAttribute('aria-expanded','true')
  button.querySelector('.toggleWhy').textContent='Replier'
  root.hidden=false
- root.innerHTML=`<div class="courseLine">${esc(note.explanation)}</div><small>${esc(note.ref)}</small>`
+ root.innerHTML=`<div class="courseLine">${esc(note.explanation)}</div>${diagram(note)}<small>${esc(note.ref)}</small>`
 }
 function prompt(q,order,item=''){
  const letter=id=>'ABCDE'[order.indexOf(id)]
@@ -109,3 +118,4 @@ function launch(q,order,item){
 return {open,close,reason,detail,choose,rank,tokens,cite,prompt,chatURL,launch}
 })()
 if(typeof module!=='undefined')module.exports=Tutor
+

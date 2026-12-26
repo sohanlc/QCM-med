@@ -70,22 +70,90 @@ async function boot(){
  await protect();if(blocked)return;await recoverLegacy();if(blocked)return;readyApp=true
  if(navigator.onLine)setTimeout(()=>checkBank(),1200)
  $('#load').textContent='';$('#sync').textContent='●  Stockage local · QCMed'
- go('Accueil')
- if(legacyWarning)pop('Ancienne progression détectée',"<p>La reprise automatique n’a pas abouti. Les données d’origine sont conservées. Tu peux exporter la copie V1 depuis les réglages.</p>"+btn('Exporter la V1','legacyExport'));else if(!state.intro)welcome(0);if(state.newIds?.length)toast(state.newIds.length+' nouveaux cours disponibles')
+ const active=state.runs.find(x=>x.id===state.activeRun&&!x.end&&isSem(x))
+ go(active?.tab&&Object.hasOwn(path,active.tab)?active.tab:'Accueil')
+ if(active)openRun(active)
+ if(legacyWarning)pop('Ancienne progression détectée',"<p>La reprise automatique n’a pas abouti. Les données d’origine sont conservées. Tu peux exporter la copie V1 depuis les réglages.</p>"+btn('Exporter la V1','legacyExport'));else if(!active&&!state.intro)welcome(0);if(state.newIds?.length)toast(state.newIds.length+' nouveaux cours disponibles')
  if('serviceWorker'in navigator&&!['127.0.0.1','localhost'].includes(location.hostname))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(watchVersion).catch(()=>toast('Accès hors connexion indisponible'))
  }catch(e){console.error(e);$('#load').innerHTML=`<h2>Chargement interrompu</h2>${esc(e.message)}<p>Les fichiers terminés restent sur cet appareil.</p>${btn('Réessayer','reload','','primary')}`}
 }
 function welcome(i){
- const steps=[['Bienvenue sur QCMed','Les 3 140 questions du semestre 1 sont prêtes. Choisis une matière ou lance une série depuis l’accueil.'],['À ton rythme','Les questions inédites passent en premier. Tu peux reprendre une séance ou la terminer en étant noté sur tes réponses validées.'],['Installer QCMed',installHelp()+'<p>Les résultats restent dans ce navigateur. Exporte ta sauvegarde avant de changer d’appareil.</p>']]
+ const steps=[['Bienvenue sur QCMed','La banque de questions est prête. Choisis une matière ou lance une série depuis l’accueil.'],['À ton rythme','Les questions inédites passent en premier. Tu peux reprendre une séance ou la terminer en étant noté sur tes réponses validées.'],['Installer QCMed',installHelp()+'<p>Les résultats restent dans ce navigateur. Exporte ta sauvegarde avant de changer d’appareil.</p>']]
  pop(steps[i][0],`<p>${steps[i][1]}</p><div class="line">${btn('Passer','skip')}<small>${i+1} / 3</small>${btn(i===2?'Commencer':'Suivant',i===2?'skip':'welcome',i+1,'primary')}</div>`)
 }
 function apply(){document.documentElement.dataset.mode=state.theme;document.documentElement.style.setProperty('--blue',state.color);document.documentElement.style.fontSize=state.font+'px';$('#term').value=state.sem}
+let away=null
+function rememberPosition(){
+ if(!session||review)return
+ try{sessionStorage.setItem('qcmed-position',JSON.stringify([session.id,session.i,view.scrollTop,focusMode]))}catch{}
+}
+function restorePosition(r){
+ let pos
+ try{pos=JSON.parse(sessionStorage.getItem('qcmed-position'))}catch{}
+ if(!pos||pos[0]!==r.id||pos[1]!==r.i)return
+ if(pos[3])$('#view [data-a="focus"]')?.click()
+ const restore=()=>{if(session===r&&r.i===pos[1])view.scrollTop=pos[2]}
+ restore()
+ const imgs=[...view.querySelectorAll('img')].filter(x=>!x.complete)
+ if(imgs.length){
+  let touched=false
+  view.addEventListener('pointerdown',()=>{touched=true},{once:true})
+  Promise.allSettled(imgs.map(x=>x.decode())).then(()=>{if(!touched)restore()})
+ }
+}
+function returnRun(){
+ const r=state.runs.find(x=>x.id===away?.id&&!x.end&&isSem(x))
+ if(!r||session)return
+ openRun(r)
+}
+function visit(page){
+ const r=session
+ rememberPosition()
+ away={id:r.id,tab:r.tab||'Accueil'}
+ history.replaceState({qcRun:r.id},'')
+ history.pushState({qcAway:r.id,page},'')
+ pause(page)
+}
+window.addEventListener('popstate',e=>{
+ if(modal.open)modal.close()
+ if(!session&&away&&e.state?.qcRun===away.id)returnRun()
+ else if(session&&!review&&e.state?.qcAway===session.id)pauseForForward(e.state)
+})
+function pauseForForward(entry){
+ const r=session
+ rememberPosition()
+ away={id:r.id,tab:r.tab||'Accueil'}
+ pause(entry.page||'Accueil')
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)rememberPosition()
+ else if(session&&!review&&session.left)clock()
+})
+let gesture
+modal.addEventListener('touchstart',e=>{
+ const touch=e.touches[0]
+ gesture=e.touches.length===1&&modal.scrollTop<=0&&touch.clientY-modal.getBoundingClientRect().top<80&&!e.target.closest('button,input,select,textarea')?touch:null
+},{passive:true})
+modal.addEventListener('touchend',e=>{
+ if(!gesture)return
+ const p=e.changedTouches[0],dy=p.clientY-gesture.clientY,dx=p.clientX-gesture.clientX
+ gesture=null
+ if(dy>65&&dy>Math.abs(dx)*1.5&&modal.scrollTop<=0)modal.close()
+},{passive:true})
+modal.addEventListener('touchcancel',()=>gesture=null)
+
 function go(page){
+ $('#bar')?.remove()
  Tutor.close()
  clearInterval(tick);modal.close();screen=page;session=null;review=false;focusMode=false
  document.body.className='';$('#crumb').textContent='QCMed   /   '+page
  $('nav').innerHTML=Object.keys(path).map(k=>btn(icon(k)+k,'go',k,k===page?'active':'')).join('')
  view.innerHTML=({Accueil:home,Bibliothèque:library,Révisions:revision,Statistiques:statsPage,Réglages:settings})[page]()
+ if(away){
+ const r=state.runs.find(x=>x.id===away.id&&!x.end&&isSem(x))
+ if(r)view.insertAdjacentHTML('afterbegin',btn('‹ Retour à la séance · '+(r.i+1)+' / '+r.ids.length,'backRun','','returnRun'))
+ else away=null
+ }
  if(page==='Bibliothèque')list()
  if(page==='Accueil'||page==='Bibliothèque')warmSearch()
  if(page==='Accueil'&&upcoming&&!updating)setTimeout(()=>{if(screen==='Accueil')syncNow()},100)
@@ -241,9 +309,14 @@ function start(items,exam=false,mins=0,paper=false){
  state.runs.unshift(r);openRun(r)
 }
 function openRun(r,readOnly=false){
+ if(!readOnly){
+ if(!r.tab)r.tab=Object.hasOwn(path,screen)?screen:'Accueil'
+ state.activeRun=r.id
+ away=null
+ }
  modal.close();review=readOnly;session=r;screen='Séance';focusMode=false
  if(!readOnly){if(r.left>0&&r.anchor)r.left=Math.max(1,r.left-(Date.now()-r.anchor));r.anchor=Date.now();save()}
- clearInterval(tick);question();if(!readOnly&&r.left>0){tick=setInterval(clock,500);clock()}
+ clearInterval(tick);question();if(!readOnly)restorePosition(r);if(!readOnly&&r.left>0){tick=setInterval(clock,500);clock()}
 }
 function remaining(){return session.left>0?Math.max(0,session.left-(Date.now()-session.anchor)):0}
 function clock(){
@@ -267,7 +340,9 @@ function question(){
  <div><span class="pill">${unique(q)?'QRU · Une seule réponse':'QCM · Une ou plusieurs réponses'}</span> <small class="inline">${esc(q.difficulte)} ${official(c)?' · Annale '+esc(c.nom.match(/\d{4}/)?.[0]||''):''}</small>
  <h2 class="stem">${esc(q.enonce)}</h2><div id="wholeChat"></div><div id="options"></div><div id="explain"></div></div></div>
  <div class="dock" id="bar"></div>`
- drawAnswers();window.scrollTo(0,0)
+ document.querySelector('main > #bar')?.remove()
+ $('main').append(view.querySelector('#bar'))
+ drawAnswers();view.scrollTop=0;window.scrollTo(0,0)
 }
 function chatButton(id,label){
  return btn(id?'ChatGPT ↗':'Expliquer la question avec ChatGPT ↗','chat',id,'chatLink','aria-label="'+label+'"')
@@ -327,7 +402,7 @@ function validate(i){
  if(!selected?.length)return
  let a={selected,unsure:!!r.doubts?.[i],at:C.now(),...C.score(q,selected,{mode:'p2'})}
  r.answers[i]=a;delete r.drafts[i]
- if(!r.exam){record(r,i);const y=scrollY;drawAnswers();window.scrollTo(0,y);save()}
+ if(!r.exam){record(r,i);const y=view.scrollTop;drawAnswers();view.scrollTop=y;save()}
  else {if(+i===r.ids.length-1&&E.summary(r).n<r.ids.length)save();next(i)}
 }
 function record(r,i){const a={...r.answers[i],id:r.id+':'+i,questionId:r.ids[i]};state.attempts.push(a);E.addAttempt(seen,errors,a)}
@@ -347,7 +422,7 @@ function exitRun(){
 function finish(){
  const r=session;if(!r||r.end||!Object.keys(r.answers).length)return toast('Valide au moins une question.')
  if(r.exam){for(const i of Object.keys(r.answers))state.attempts.push({...r.answers[i],id:r.id+':'+i,questionId:r.ids[i]});({seen,errors}=E.analytics(state.attempts))}
- r.end=C.now();r.drafts={};save();result(r)
+ state.activeRun=null;away=null;r.end=C.now();r.drafts={};save();result(r)
 }
 function incorrectItems(r,page=0){
  const mistakes=[]
@@ -508,7 +583,8 @@ document.addEventListener('click',e=>{
  case 'skip':state.intro=true;save();modal.close();break
  case 'welcome':welcome(+v);break
  case 'go':
- if(session&&!review){pause(v);break}
+ if(session&&!review){visit(v);break}
+ if(!session&&away&&v===away.tab){returnRun();break}
  multi=false;selected.clear();wantedWeeks.clear();subject=week=search='';deep=false;go(v);break
  case 'subject':subject=v;wantedWeeks.clear();search=week='';multi=false;go('Bibliothèque');break
  case 'sync':syncNow();break
@@ -547,10 +623,11 @@ document.addEventListener('click',e=>{
  case 'grid':grid();break
  case 'jump':move(+v);break
  case 'exit':exitRun();break
- case 'pause':pause('Accueil');break
+ case 'backRun':returnRun();break
+ case 'pause':rememberPosition();away=null;pause('Accueil');break
  case 'finish':finish();break
  case 'abandon':pop('Abandonner la séance ?',`<p>Les réponses déjà notées en entraînement resteront dans tes statistiques.</p>${btn('Annuler','close')}${btn('Confirmer l’abandon','discard','','primary')}`);break
- case 'discard':state.runs=state.runs.filter(r=>r.id!==session.id);save();go('Accueil');break
+ case 'discard':state.activeRun=null;away=null;state.runs=state.runs.filter(r=>r.id!==session.id);save();go('Accueil');break
  case 'resume':openRun(run());break
  case 'review':openRun({...run(),i:0},true);break
  case 'result':result(run());break
@@ -574,7 +651,7 @@ document.addEventListener('click',e=>{
  case 'export':exportFile();break
  }
 })
-function pause(page){session.left=remaining();session.anchor=null;save();multi=false;selected.clear();go(page)}
+function pause(page){state.activeRun=null;session.left=remaining();session.anchor=null;save();multi=false;selected.clear();go(page)}
 document.addEventListener('input',e=>{
  let {id,value,checked}=e.target
  if(id==='search'){search=value;clearTimeout(searchTimer);if(deep)searchTimer=setTimeout(()=>{if($('#rows'))list()},140);else list()}
@@ -597,5 +674,6 @@ function switchTerm(value){
  if(!readyApp||blocked||session&&!review){apply();return}
  state.sem=+value;$('#term').value=String(value);if(typeof Desk!=="undefined")Desk.reset();qs=current().flatMap(c=>c.questions);lookup.clear();deep=false;multi=false;selected.clear();wantedWeeks.clear();search=subject=week='';globalStats=false;save();go('Accueil')}
 modal.addEventListener('close',()=>{if(!state.intro&&db&&readyApp){state.intro=true;save()}})
-window.addEventListener('pagehide',()=>{if(session&&!review&&session.left){session.left=remaining();session.anchor=Date.now();save()}})
+window.addEventListener('pagehide',()=>{rememberPosition();if(session&&!review&&session.left){session.left=remaining();session.anchor=Date.now();save()}})
 boot()
+

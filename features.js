@@ -75,7 +75,7 @@ function specialAction(a,v){
  if(a==='saveIssue')items.unshift({id:v,note:$('#issueNote').value.trim(),type:$('#issueType').value,at:C.now()})
  state.reports=items;save();modal.close()
  if(screen==='Révisions')go(screen)
- else if(session){const y=scrollY;drawAnswers();scrollTo(0,y)}
+ else if(session){const y=view.scrollTop;drawAnswers();view.scrollTop=y}
  toast(a==='resolve'?'Signalement résolu':'Signalement enregistré sur cet appareil');break}
  case 'reports':showReports();break
  case 'exportIssues':fileJSON('QCMed-signalements',(state.reports||[]).map(x=>({...x,source:byId.get(x.id)?.source,enonce:byId.get(x.id)?.enonce})));break
@@ -92,4 +92,5 @@ function specialAction(a,v){
  }
  return true
 }
+
 
