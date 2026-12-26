@@ -263,12 +263,33 @@ function warmSearch(){
  }
  if(!session&&lookup.size<qs.length)setTimeout(slice,100)
 }
-const kinds={all:'Toutes les questions',fresh:'Jamais réalisées',error:'Mes erreurs',unsure:'Mes hésitations',fav:'Favoris',later:'À revoir'}
-function passes(q,k){return k==='all'||(k==='fresh'?!seen.has(q.id):k==='error'?errors.has(q.id):k==='unsure'?!!seen.get(q.id)?.unsure:state[k].includes(q.id))}
+const kinds={all:'Toutes les questions',fresh:'Jamais réalisées',error:'Mes erreurs',repeated:'Erreurs répétées',unsure:'Mes hésitations',fav:'Favoris',later:'À revoir'}
+// Same scoring thresholds as Engine.addAttempt. A perfect answer clears the streak.
+function repeatedErrors(attempts){
+ const counts=new Map()
+ for(const a of attempts){
+  if(a.neutral)continue
+  if(a.points===1)counts.delete(a.questionId)
+  else if(a.points===0||a.points===.2)counts.set(a.questionId,(counts.get(a.questionId)||0)+1)
+ }
+ return counts
+}
+function priorityReview(groups,count,counts,history){
+ const rank=q=>counts.get(q.id)||0
+ const last=q=>history.get(q.id)?.last||0
+ return groups.flat().sort((a,b)=>rank(b)-rank(a)||last(a)-last(b)).slice(0,count)
+}
+function repeatedRow(){
+ const counts=repeatedErrors(state.attempts)
+ const n=qs.filter(q=>passes(q,'repeated',counts)).length
+ const hint=n?'Au moins deux notes de 0 ou 0,2 depuis la dernière réussite. Un 1/1 retire la question de cette série.':'Aucune erreur répétée à revoir ce semestre.'
+ return btn('<div><b>Erreurs répétées</b><small>'+hint+'</small></div><b>'+n+(n?'　›':'')+'</b>','target','repeated','row',n?'':'disabled')
+}
+function passes(q,k,counts){if(k==='repeated')return counts.get(q.id)>=2;return k==='all'||(k==='fresh'?!seen.has(q.id):k==='error'?errors.has(q.id):k==='unsure'?!!seen.get(q.id)?.unsure:state[k].includes(q.id))}
 function hasDoubts(){return qs.some(q=>passes(q,"unsure"))}
 function revision(){
  if(!qs.length)return '<h1>Révisions</h1>'+emptyTerm()
- return `<div class="line"><h1>Mes révisions</h1>${btn("Séance express","quick","","primary")}</div>${pending()}<h2>Séries ciblées</h2>${['error','unsure','fav','later','fresh'].filter(k=>k!=='unsure'||hasDoubts()).map(k=>{const n=qs.filter(q=>passes(q,k)).length;return btn(esc(kinds[k])+'<b>'+n+'　›</b>','target',k,'row',n?'':'disabled')}).join('')}<h2>Examens blancs</h2>${btn('Annales et examens blancs　›','papers')} ${btn('Examen personnalisé','exam')}${state.reports?.length?btn('Mes signalements · '+state.reports.length,'reports','','row'):''}<h2>Historique</h2>${state.runs.filter(r=>r.end&&isSem(r)).map(r=>`<div class="row"><div><b>${esc(r.name)}</b><small>${date(r.end)} · ${grade(E.summary(r).grade)}</small></div>${btn('Détail','result',r.id)}</div>`).join('')||'<p>Aucune séance terminée.</p>'}`
+ return `<div class="line"><h1>Mes révisions</h1>${btn("Séance express","quick","","primary")}</div>${pending()}<h2>Séries ciblées</h2>${repeatedRow()}${['error','unsure','fav','later','fresh'].filter(k=>k!=='unsure'||hasDoubts()).map(k=>{const n=qs.filter(q=>passes(q,k)).length;return btn(esc(kinds[k])+'<b>'+n+'　›</b>','target',k,'row',n?'':'disabled')}).join('')}<h2>Examens blancs</h2>${btn('Annales et examens blancs　›','papers')} ${btn('Examen personnalisé','exam')}${state.reports?.length?btn('Mes signalements · '+state.reports.length,'reports','','row'):''}<h2>Historique</h2>${state.runs.filter(r=>r.end&&isSem(r)).map(r=>`<div class="row"><div><b>${esc(r.name)}</b><small>${date(r.end)} · ${grade(E.summary(r).grade)}</small></div>${btn('Détail','result',r.id)}</div>`).join('')||'<p>Aucune séance terminée.</p>'}`
 }
 function statsPage(){
  if(!qs.length&&!globalStats)return '<div class="line"><h1>Statistiques</h1>'+btn('Tous les semestres','global')+'</div>'+emptyTerm()
@@ -288,7 +309,7 @@ function settings(){return `<h1>Réglages</h1>${membership.settings()}<section><
 function configure(cs=current(),kind='all',exam=false,paper=false,only=null){
  let ann=cs.every(official)
  cfg={cs,kind,paper,only,exam:paper||exam}
- pop(paper?'Sujet d’annales':'Nouvelle séance',`<p>${esc(cs.length===1?label(cs[0]):cs.length+' cours · Répartition équilibrée')}</p>
+ pop(paper?'Sujet d’annales':'Nouvelle séance',`<p>${esc(cs.length===1?label(cs[0]):cs.length+' cours')}</p>
  <div id="setup">${paper?'':`<label>Mode<select id="mode"><option value="practice">Entraînement · correction immédiate</option><option value="exam" ${exam?'selected':''}>Examen · correction finale</option></select></label>
  <label>Questions<select id="kind">${Object.keys(kinds).filter(k=>k!=='unsure'||hasDoubts()).map(k=>`<option value="${k}" ${kind===k?'selected':''}>${kinds[k]}</option>`).join('')}</select></label>
  ${ann||!cs.some(official)?'':`<label><input type="checkbox" id="ann" ${kind!=='all'&&kind!=='fresh'||cs.some(official)&&cs.length<current().length?'checked':''}> Inclure les annales</label>`}
@@ -304,15 +325,16 @@ function update(reset){
  cfg.exam=cfg.paper||$('#mode').value==='exam'
  $('#time').hidden=!cfg.exam;$('#size').hidden=cfg.paper
  const k=$('#kind')?.value||'all',level=$('#level')?.value
+ cfg.repeated=k==='repeated'?repeatedErrors(state.attempts):null
  const refine=[...document.querySelectorAll('.refine:checked')].map(e=>e.value)
  const exclude=cfg.exam&&!cfg.paper&&cfg.cs.some(c=>!Study.eligible(c))
  let groups=cfg.cs.filter(c=>!exclude||Study.eligible(c)).filter(c=>$('#onlyann')?.checked?official(c):!official(c)||!$('#ann')||$('#ann').checked)
- .map(c=>c.questions.filter(q=>(!cfg.only||cfg.only.has(q.id))&&passes(q,k)&&refine.every(k=>passes(q,k))&&(!level||q.difficulte===level)))
+ .map(c=>c.questions.filter(q=>(!cfg.only||cfg.only.has(q.id))&&passes(q,k,cfg.repeated)&&refine.every(k=>passes(q,k))&&(!level||q.difficulte===level)))
  cfg.groups=groups
  let n=groups.reduce((s,g)=>s+g.length,0)
  $('#count').max=Math.max(1,n);if(reset)$('#count').value=Math.min(n,20)
  $('#quantity').textContent=(n?$('#count').value:0)+' question(s)'
- $('#pool').textContent=n+(n===1?' disponible':' disponibles')+(exclude?' · Cours hors examen exclus':'')+(cfg.paper?' · Ordre du sujet conservé':' · Inédites en priorité')
+ $('#pool').textContent=n+(n===1?' disponible':' disponibles')+(exclude?' · Cours hors examen exclus':'')+(cfg.paper?' · Ordre du sujet conservé':cfg.repeated?' · Erreurs les plus fréquentes en premier':k==='all'?' · Inédites en priorité':' · Répartition équilibrée')
  $('#start').disabled=!n
 }
 function start(items,exam=false,mins=0,paper=false){
@@ -350,6 +372,8 @@ function question(){
  <div class="line"><small>${esc(c.matiere)}　/　${esc(label(c))}</small><div class="tools">${['fav','later'].map((k,j)=>btn((j?'⚑ À revoir':'★ Favori'),'flag',k,state[k].includes(q.id)?'on':'','aria-pressed="'+state[k].includes(q.id)+'"')).join('')}</div></div>
  <div class="question ${imgs.length?'illustrated':''}">${imgs.length?`<div class="images">${imgs.map((im,j)=>btn(`<img decoding="async" src="${esc(im.src)}" alt="${esc(im.alt)}"><small>${esc(im.legende||'Agrandir')}</small>`,'zoom',j,'plain')).join('')}</div>`:''}
  <div><span class="pill">${unique(q)?'QRU · Une seule réponse':'QCM · Une ou plusieurs réponses'}</span> <small class="inline">${esc(q.difficulte)} ${official(c)?' · Annale '+esc(c.nom.match(/\d{4}/)?.[0]||''):''}</small>
+ 
+ ${review&&state.changes?.some(x=>x.id===q.id&&x.before.stem&&x.at>r.end)?'<p>Question révisée depuis cette séance. La note d’origine est conservée. Consulte l’historique sous la correction.</p>':''}
  <h2 class="stem">${esc(q.enonce)}</h2><div id="wholeChat"></div><div id="options"></div><div id="explain"></div></div></div>
  <div class="dock" id="bar"></div>`
  document.querySelector('main > #bar')?.remove()
@@ -538,7 +562,7 @@ async function mergeData(raw,rev,legacy){
  const valid=a=>a&&Number.isFinite(a.points)&&a.points>=-1&&a.points<=1&&typeof a.correct==='boolean'&&Array.isArray(a.selected)&&a.selected.every(id=>typeof id==='string'&&/^[A-E]$/.test(id))
  if(!Array.isArray(imported.runs)||!Array.isArray(imported.attempts))throw Error('Données absentes')
  const reports=new Map((next.reports||[]).map(x=>[x.id,x]))
- for(const v of imported.reports||[])if(ids.has(v.id)&&!reports.has(v.id)&&typeof v.type==='string'&&typeof v.note==='string')reports.set(v.id,{id:v.id,type:v.type.slice(0,80),note:v.note.slice(0,800),at:v.at})
+ for(const v of imported.reports||[])if(ids.has(v.id)&&!reports.has(v.id)&&typeof v.type==='string'&&typeof v.note==='string')reports.set(v.id,{id:v.id,type:v.type.slice(0,80),item:/^[A-E]$/.test(v.item||'')?v.item:'',revision:typeof v.revision==='string'?v.revision.slice(0,100):'',note:v.note.slice(0,800),at:v.at})
  next.reports=[...reports.values()]
  for(const r of imported.runs){
  if(!okId(r.id)||!Array.isArray(r.ids)||!Array.isArray(r.orders)||!r.answers||Array.isArray(r.answers)||!r.drafts||r.end&&!Object.keys(r.answers).length||![1,2].includes(r.sem)||typeof r.name!=='string'||!Number.isInteger(r.i)||r.i<0||r.i>=r.ids.length||!r.ids.every((id,i)=>ids.has(id)&&JSON.stringify([...r.orders[i]].sort())===JSON.stringify(ids.get(id).propositions.map(p=>p.id).sort()))||!Object.entries(r.answers).every(([i,a])=>r.ids[i]&&valid(a))||!Object.values(r.drafts).every(Array.isArray))throw Error('Séance incompatible avec la banque actuelle.')
@@ -623,7 +647,7 @@ document.addEventListener('click',e=>{
  case 'global':{const y=scrollY;globalStats=!globalStats;go(screen);window.scrollTo(0,y);break}
  case 'start':{
  if(cfg.exam&&!$('#mins').reportValidity())break
- const items=cfg.paper?cfg.groups.flat():E.select(cfg.groups,+$('#count').value,seen)
+ const items=cfg.paper?cfg.groups.flat():cfg.repeated?priorityReview(cfg.groups,+$('#count').value,cfg.repeated,seen):E.select(cfg.groups,+$('#count').value,seen)
  start(items,cfg.exam,cfg.exam?Math.min(600,Math.max(0,+$('#mins').value)):0,cfg.paper);break}
  case 'focus':focusMode=!focusMode;document.body.classList.toggle('focus',focusMode);b.textContent=focusMode?'Afficher le menu':'Concentration';break
  case 'answer':pick(b,v);break

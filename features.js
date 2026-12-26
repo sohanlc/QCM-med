@@ -22,16 +22,23 @@ function mockPanel(c){
  ${n!==officialCount||items.length!==c.questions.length?`<p>Le sujet de référence comporte ${officialCount} QRU sur ${c.questions.length}. La banque de cours ne permet pas de reproduire exactement cette répartition sans doublons.</p>`:'<p>Même nombre de QCM et de QRU que le sujet de référence. Les thèmes peuvent différer.</p>'}
  <label>Chronomètre en minutes<input type="number" min="0" max="600" step="1" value="0" id="mockTime"></label><small>0 pour désactiver le chrono. Durée officielle non indiquée.</small>${btn('Démarrer l’examen','mockStart','','primary full',items.length?'':'disabled')}`)
 }
+function reportOrder(q){
+ return session?.ids[session.i]===q.id?session.orders[session.i]:q.propositions.map(p=>p.id)
+}
 function reportPanel(id){
+ const q=byId.get(id)
+ if(!q)return toast('Question indisponible')
+ const order=reportOrder(q)
  const report=state.reports?.find(x=>x.id===id)
  pop('Signaler une erreur',`<p>${esc(byId.get(id).enonce)}</p><label>Problème<select id="issueType">${opts(['Correction','Formulation','Image','Source','QRU ou QCM','Autre'],report?.type)}</select></label>
+ <label>Élément concerné<select id="issueItem"><option value="">Question entière</option>${order.map((key,i)=>`<option value="${esc(key)}" ${report?.item===key?'selected':''}>${'ABCDE'[i]} · ${esc(q.propositions.find(p=>p.id===key).texte)}</option>`).join('')}</select></label>
  <label>Précision facultative<textarea maxlength="800" rows="4" id="issueNote" placeholder="Indique le passage à vérifier.">${esc(report?.note)}</textarea></label>
  <small>Ce signalement sera transmis à l’administrateur QCMed lors de la synchronisation. N’inclus aucune donnée personnelle ou médicale.</small>
  ${btn('Enregistrer et transmettre','saveIssue',id,'primary full')}${report?btn('Retirer de cet appareil','resolve',id,'full'):''}`)
 }
 function showReports(){
  const a=state.reports||[]
- pop('Mes signalements',a.length?btn('Exporter les signalements','exportIssues','','full')+a.map(x=>btn(`<div><b>${esc(x.type)} · ${esc(byId.get(x.id)?.cours)}</b><small>${esc(byId.get(x.id)?.enonce)}<br>${esc(x.note)}</small></div>›`,'report',x.id,'row')).join(''):'Aucun signalement en attente.')
+ pop('Mes signalements',a.length?btn('Exporter les signalements','exportIssues','','full')+a.map(x=>btn(`<div><b>${esc(x.type)}${x.item?' · '+esc(byId.get(x.id)?.propositions.find(p=>p.id===x.item)?.texte):''} · ${esc(byId.get(x.id)?.cours)}</b><small>${esc(byId.get(x.id)?.enonce)}<br>${esc(x.note)}</small></div>›`,'report',x.id,'row')).join(''):'Aucun signalement en attente.')
 }
 function fileJSON(name,data){
  const el=document.createElement('a')
@@ -39,7 +46,7 @@ function fileJSON(name,data){
  el.download=name+'-'+C.now().slice(0,10)+'.json';el.click();setTimeout(()=>URL.revokeObjectURL(el.href),30000)
 }
 function historyPanel(id){
- pop('Historique des corrections',(state.changes||[]).filter(x=>x.id===id).reverse().map(x=>`<section><b>${date(x.at)}</b><p>${x.changedKey?'Anciennes tentatives exclues des statistiques. La note d’origine reste visible dans l’historique.':'Explication ou source mise à jour.'}</p>${[x.before,x.after].map((v,i)=>`<h3>${i?'Après':'Avant'} · ${esc(v.answers.join(', '))}</h3><p>${esc(v.correction||v.why.map(t=>t.join(' · ')).join(' '))}</p><small>${esc(v.source)}</small>`).join('')}</section>`).join(''))
+ pop('Historique des corrections',(state.changes||[]).filter(x=>x.id===id).reverse().map(x=>`<section><b>${date(x.at)}</b><p>${x.changedKey?'Anciennes tentatives exclues des statistiques. La note d’origine reste visible dans l’historique.':x.before.mode&&x.before.mode!==x.after.mode?'Format de réponse corrigé. Les anciennes notes sont conservées.':'Question ou correction mise à jour.'}</p>${[x.before,x.after].map((v,i)=>`<h3>${i?'Après':'Avant'} · ${esc(v.answers.join(', '))}</h3>${v.stem?'<p>'+esc(v.stem)+'</p>'+v.items.map((t,i)=>'<small>'+'ABCDE'[i]+'. '+esc(t)+'</small>').join(''):''}<p>${esc(v.correction||v.why.map(t=>t.join(' · ')).join(' '))}</p><small>${esc(v.source)}</small>`).join('')}</section>`).join(''))
 }
 function issueButtons(q){
  const flagged=state.reports?.some(x=>x.id===q.id)
@@ -76,7 +83,7 @@ function specialAction(a,v){
  case 'report':reportPanel(v);break
  case 'resolve':case 'saveIssue':{
  const items=(state.reports||[]).filter(x=>x.id!==v)
- if(a==='saveIssue')items.unshift({id:v,revision:bankManifest.revision,note:$('#issueNote').value.trim(),type:$('#issueType').value,at:C.now()})
+ if(a==='saveIssue')items.unshift({id:v,revision:bankManifest.revision,item:$('#issueItem').value,note:$('#issueNote').value.trim(),type:$('#issueType').value,at:C.now()})
  state.reports=items;save();modal.close()
  if(screen==='Révisions')go(screen)
  else if(session){const y=view.scrollTop;drawAnswers();view.scrollTop=y}

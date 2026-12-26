@@ -29,7 +29,7 @@ const accountSync=(()=>{
   return out
  }
  async function push(s){
-  const notes=(s.reports||[]).map(x=>({question:x.id,category:x.type,note:x.note,revision:x.revision||'ancienne version'})).filter(x=>!reportsSent.has(JSON.stringify(x)))
+  const notes=(s.reports||[]).map(x=>({question:x.id,category:/^[A-E]$/.test(x.item||'')?String(x.type).slice(0,55)+' · item source '+x.item:x.type,note:x.note,revision:x.revision||'ancienne version'})).filter(x=>!reportsSent.has(JSON.stringify(x)))
   while(notes.length){
    const batch=notes.splice(0,30)
    if(!(await api('reports',batch)).ok)throw Error()
