@@ -174,6 +174,9 @@ function go(page){
  $('#bar')?.remove()
  Tutor.close()
  clearInterval(tick);modal.close();screen=page;session=null;review=false;focusMode=false
+ view.removeAttribute('tabindex')
+ view.removeAttribute('role')
+ view.removeAttribute('aria-labelledby')
  document.body.className='';$('#crumb').textContent='QCMed   /   '+page
  $('nav').innerHTML=Object.keys(path).map(k=>btn(icon(k)+(membership.isAdmin()&&k==='Bibliothèque'?'<span class="libLong">Bibliothèque</span><span class="libShort">Biblio</span>':k),'go',k,k===page?'active':'')).join('')
  view.innerHTML=({Accueil:home,Bibliothèque:library,Révisions:revision,Statistiques:statsPage,Réglages:settings,Admin:adminPage})[page]()
@@ -383,6 +386,9 @@ function question(){
  Tutor.close()
  let r=session,i=r.i,q=byId.get(r.ids[i]),c=owner.get(q.id),s=E.summary(r),imgs=C.questionImages(q)
  document.body.className='running'+(focusMode?' focus':'')
+ view.tabIndex=-1
+ view.setAttribute('role','region')
+ view.setAttribute('aria-labelledby','questionStem')
  $('#crumb').textContent=review?'Correction':r.exam?'Examen':'Entraînement'
  view.innerHTML=`<div class="line"><div>${btn(review?'‹ Bilan':'‹ Quitter',review?'result':'exit',r.id,'plain')}${btn((i+1)+' / '+r.ids.length+' ▦','grid')} <b id="clock"></b></div>${btn(focusMode?'Afficher le menu':'Concentration','focus','','plain')}</div>
  ${meter(100*s.n/r.ids.length)}
@@ -391,8 +397,8 @@ function question(){
  <div><span class="pill">${unique(q)?'QRU · Une seule réponse':'QCM · Une ou plusieurs réponses'}</span> <small class="inline">${esc(q.difficulte)} ${official(c)?' · Annale '+esc(c.nom.match(/\d{4}/)?.[0]||''):''}</small>
  
  ${review&&state.changes?.some(x=>x.id===q.id&&x.before.stem&&x.at>r.end)?'<p>Question révisée depuis cette séance. La note d’origine est conservée. Consulte l’historique sous la correction.</p>':''}
- <h2 class="stem">${esc(q.enonce)}</h2><div id="wholeChat"></div><div id="options"></div><div id="explain"></div></div></div>
- <div class="dock" id="bar"></div>`
+ <h2 class="stem" id="questionStem">${esc(q.enonce)}</h2><div id="wholeChat"></div><div id="options"></div><div id="explain"></div></div></div>
+ <div class="dock" id="bar" role="group" aria-label="Actions de la séance"></div>`
  document.querySelector('main > #bar')?.remove()
  $('main').append(view.querySelector('#bar'))
  drawAnswers();view.scrollTop=0;window.scrollTo(0,0)
@@ -431,12 +437,12 @@ function drawAnswers(){
  return `<div class="itemFold"><div class="choice ${cls}">${content}<span class="whyItem">${truth?'Vrai':'Faux'}${Tutor.reason(p)?' · '+esc(Tutor.reason(p)):''}</span><div class="itemActions">${toggle}${chatButton(id,'Expliquer l’item '+letter(id)+' dans ChatGPT')}</div></div></div>${toggle?`<div id="why-${letter(id)}" class="tutor" aria-live="polite" hidden></div>`:''}</div>`
  }).join('')
  if(show&&a?.unsure)$('#options').insertAdjacentHTML('beforeend','<small>Hésitation signalée pour cette réponse</small>')
- $('#explain').innerHTML=show?`<section><b class="pts p${a?.points===1?1:a?.points?2:0}">${a?num(a.points)+' / 1':'Non validée'}</b><p>${esc(q.source)}</p><details class="wholeKey"><summary>Correction détaillée de la question</summary>${correctionReview(q,order,chosen,!!a)}<details><summary>Corrigé d’origine</summary><p>${esc(q.correction)}</p>${order.join('')!==q.propositions.map(p=>p.id).join('')?'<small>Repères du corrigé original　'+q.propositions.map(p=>p.id+' → '+letter(p.id)).join(' · ')+'</small>':''}</details></details>${issueButtons(q)}</section>`:''
+ $('#explain').innerHTML=show?`<section><b id="questionPoints" class="pts p${a?.points===1?1:a?.points?2:0}">${a?num(a.points)+' / 1':'Non validée'}</b><p>${esc(q.source)}</p><details class="wholeKey"><summary>Correction détaillée de la question</summary>${correctionReview(q,order,chosen,!!a)}<details><summary>Corrigé d’origine</summary><p>${esc(q.correction)}</p>${order.join('')!==q.propositions.map(p=>p.id).join('')?'<small>Repères du corrigé original　'+q.propositions.map(p=>p.id+' → '+letter(p.id)).join(' · ')+'</small>':''}</details></details>${issueButtons(q)}</section>`:''
  drawBar(r,i,show,a,chosen,s)
 }
 function drawBar(r,i,show,a,chosen,s){
  const last=i===r.ids.length-1
- $('#bar').innerHTML=`${btn('‹','prev','','','aria-label="Précédent" '+(i?'':'disabled'))}<div class="score">${r.exam&&!review?s.n+(s.n===1?' validée':' validées'):`<b>${grade(s.grade)}</b><small>${s.good} justes · ${s.partial} part. · ${s.bad} fausses</small>`}</div>${!show&&(chosen.length||!r.exam)?btn(r.exam&&a?'Confirmer':'Valider ma réponse','validate',i,'primary',chosen.length?'':'disabled'):btn(last?(review?'Bilan':'Terminer'):'Suivant →','next',i,'primary')}`
+ $('#bar').innerHTML=`${btn('‹','prev','','','aria-label="Précédent" '+(i?'':'disabled'))}<div class="score">${r.exam&&!review?s.n+(s.n===1?' validée':' validées'):`<b>${grade(s.grade)}</b><small>${s.good} justes · ${s.partial} part. · ${s.bad} fausses</small>`}</div>${!show&&(chosen.length||!r.exam)?btn(r.exam&&a?'Confirmer':'Valider ma réponse','validate',i,'primary',chosen.length?'':'disabled'):btn(last?(review?'Bilan':'Terminer'):'Suivant →','next',i,'primary',show&&a?'aria-describedby="questionPoints"':'')}`
 }
 function pick(el,id){
  let r=session,i=r.i,q=byId.get(r.ids[i]);if(review||(!r.exam&&r.answers[i]))return
@@ -449,20 +455,36 @@ function pick(el,id){
  else $('#bar .primary').disabled=!r.drafts[i].length
  persistDraft(r)
 }
-function validate(i){
+function validate(i,keyboard=false){
  let r=session;if(review||r.i!==+i||(!r.exam&&r.answers[i]))return
  let q=byId.get(r.ids[i]),selected=r.drafts[i]||r.answers[i]?.selected
  if(!selected?.length)return
  let a={selected,unsure:!!r.doubts?.[i],at:C.now(),...C.score(q,selected,{mode:'p2'})}
  r.answers[i]=a;delete r.drafts[i]
- if(!r.exam){record(r,i);const y=view.scrollTop;drawAnswers();view.scrollTop=y;save()}
- else {if(+i===r.ids.length-1&&E.summary(r).n<r.ids.length)save();next(i)}
+ if(!r.exam){
+  record(r,i)
+  const scroll=view.scrollTop
+  drawAnswers()
+  if(keyboard)$('#bar [data-a="next"]')?.focus({preventScroll:true})
+  view.scrollTop=scroll
+  save()
+ }else{
+  if(+i===r.ids.length-1&&E.summary(r).n<r.ids.length)save()
+  next(i,keyboard)
+ }
 }
 function record(r,i){const a={...r.answers[i],id:r.id+':'+i,questionId:r.ids[i]};state.attempts.push(a);E.addAttempt(seen,errors,a)}
-function move(i){if(i<0||i>=session.ids.length)return;modal.close();session.i=i;if(!review)save();question()}
-function next(i){
+function move(i,keyboard=false){
+ if(i<0||i>=session.ids.length)return
+ modal.close()
+ session.i=i
+ if(!review)save()
+ question()
+ if(keyboard)view.focus({preventScroll:true})
+}
+function next(i,keyboard=false){
  if(session.i!==+i)return
- if(+i<session.ids.length-1)move(+i+1)
+ if(+i<session.ids.length-1)move(+i+1,keyboard)
  else if(review)result(session)
  else if(E.summary(session).n===session.ids.length)finish()
  else exitRun()
@@ -670,12 +692,12 @@ document.addEventListener('click',e=>{
  case 'answer':pick(b,v);break
  case 'flag':{let id=session.ids[session.i],on=state[v].includes(id)
  state.flagTimes??={fav:{},later:{}};state.flagTimes[v][id]=Date.now();state[v]=on?state[v].filter(x=>x!==id):[...state[v],id];b.classList.toggle('on',!on);b.setAttribute('aria-pressed',String(!on));save();break}
- case 'validate':validate(v);break
- case 'next':next(v);break
- case 'prev':move(session.i-1);break
+ case 'validate':validate(v,e.detail===0);break
+ case 'next':next(v,e.detail===0);break
+ case 'prev':move(session.i-1,e.detail===0);break
  case 'gridPage':grid(+v);break
  case 'grid':grid();break
- case 'jump':move(+v);break
+ case 'jump':move(+v,e.detail===0);break
  case 'exit':exitRun();break
  case 'backRun':returnRun();break
  case 'pause':rememberPosition();away=null;pause('Accueil');break
