@@ -1,6 +1,6 @@
 'use strict'
-const cacheName='qcmed-pages-shell-26'
-const files=['./','index.html','qcmed-core.js?v=16','engine.js?v=17','study.js?v=25','storage.js?v=21','features.js?v=24','notions.js?v=16','tutor.js?v=16','atelier.js?v=16','connexion.js','compte.js?v=22','sync.js?v=23','account.css?v=22','ui.js?v=35','ui.css?v=22','qc.svg','manifest.webmanifest','icon-192.png','icon-512.png','banque-p2-index.json']
+const cacheName='qcmed-pages-shell-27'
+const files=['./','index.html','qcmed-core.js?v=16','engine.js?v=17','study.js?v=25','storage.js?v=21','features.js?v=24','notions.js?v=16','tutor.js?v=16','atelier.js?v=16','connexion.js','compte.js?v=22','sync.js?v=23','account.css?v=22','ui.js?v=36','ui.css?v=22','qc.svg','manifest.webmanifest','icon-192.png','icon-512.png','banque-p2-index.json']
 const url=x=>new URL(x,self.registration.scope).href
 const assets=new Set(files.map(url))
 self.addEventListener('install',e=>e.waitUntil((async()=>{

@@ -651,7 +651,7 @@ function result(r){
  go('Statistiques','bilan');screen='Bilan';let s=E.summary(r),items=Object.keys(r.answers).map(i=>byId.get(r.ids[i]))
  const breakdown=f=>uniq(items.map(f)).map(k=>{const a=Object.keys(r.answers).filter(i=>f(byId.get(r.ids[i]))===k).map(i=>r.answers[i]);return `<p>${esc(k)} · ${grade(E.summary({answers:a}).grade)} (${a.length})</p>`}).join('')
  let previous=state.runs.find(x=>x.end&&x.end<r.end&&x.sem===r.sem&&x.name===r.name&&x.exam===r.exam)
- view.innerHTML=`${btn('‹ Historique','resultsTab','history','plain')}<h1>Bilan de séance</h1><div class="hero"><div><div class="tag">${esc(r.name)}</div><h2>${grade(s.grade)} · ${pc(Math.round(s.grade*5))}</h2><p>${num(s.grade*s.n/20)} points sur ${s.n} · ${r.ids.length-s.n} non évaluées</p></div></div>
+ view.innerHTML=`${btn('‹ Historique','historyReturn',r.id,'plain')}<h1>Bilan de séance</h1><div class="hero"><div><div class="tag">${esc(r.name)}</div><h2>${grade(s.grade)} · ${pc(Math.round(s.grade*5))}</h2><p>${num(s.grade*s.n/20)} points sur ${s.n} · ${r.ids.length-s.n} non évaluées</p></div></div>
  ${state.attempts.some(a=>a.neutral&&a.id.startsWith(r.id+':'))?'<p>Note historique. Certaines réponses ont été neutralisées dans les statistiques après correction.</p>':''}<section><b>${s.good} justes　 ${s.partial} partielles　 ${s.bad} fausses</b><details><summary>Voir le détail des résultats</summary>${previous?'Séance précédente · '+grade(E.summary(previous).grade):''}<h3>Matières</h3>${breakdown(q=>q.matiere)}<h3>Cours</h3>${breakdown(q=>q.cours)}</details>
  ${btn('Consulter la correction','review',r.id,'primary full')}${s.n>s.good?btn('Cartes vrai / faux · Mes erreurs','cards',r.id,'full')+btn('Voir uniquement les items ratés','missPage',r.id,'full'):''}${s.n<r.ids.length?btn('Faire les questions non évaluées ('+(r.ids.length-s.n)+')','skipped',r.id,'full'):''}${Object.values(r.answers).some(a=>a.unsure)?btn('Rejouer mes hésitations','retryDoubts',r.id,'full'):''}</section><div class="tools">${btn('Nouvelle série','again',r.id)}${btn('Refaire mes erreurs','redoErrors',r.id,'',s.n===s.good?'disabled':'')}${btn('Refaire la série','repeat',r.id)}</div>`
 }
@@ -818,6 +818,13 @@ document.addEventListener('click',e=>{
  case 'close':modal.close();break
  case 'skip':state.intro=true;save();modal.close();break
  case 'welcome':welcome(+v);break
+ case 'historyReturn':{
+ go('Statistiques','history')
+ const row=Array.from(view.querySelectorAll('.historyRow')).find(el=>el.dataset.v===v)
+ row?.scrollIntoView({block:'center'})
+ if(e.detail===0)(row||$('#view .resultSwitch .on'))?.focus({preventScroll:true})
+ break
+ }
  case 'resultsTab':
  go('Statistiques',v)
  if(e.detail===0)$('#view .resultSwitch .on')?.focus({preventScroll:true})
@@ -888,7 +895,10 @@ document.addEventListener('click',e=>{
  case 'discard':state.activeRun=null;away=null;state.runs=state.runs.filter(r=>r.id!==session.id);save();go('Accueil');break
  case 'resume':openRun(run());break
  case 'review':openRun({...run(),i:0},true);break
- case 'result':result(run());break
+ case 'result':
+ result(run())
+ if(e.detail===0)$('#view [data-a="historyReturn"]')?.focus({preventScroll:true})
+ break
  case 'repeat':case 'redoErrors':case 'again':{
  let r=run(),items=r.ids.filter((id,i)=>a!=='redoErrors'||r.answers[i]&&r.answers[i].points<1).map(id=>byId.get(id))
  if(a==='again'){let groups=uniq(items.map(q=>owner.get(q.id))).map(c=>c.questions),other=groups.map(g=>g.filter(q=>!r.ids.includes(q.id)))
