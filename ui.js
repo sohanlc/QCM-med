@@ -405,7 +405,7 @@ function question(){
  <div><span class="pill">${unique(q)?'QRU · Une seule réponse':'QCM · Une ou plusieurs réponses'}</span> <small class="inline">${esc(q.difficulte)} ${official(c)?' · Annale '+esc(c.nom.match(/\d{4}/)?.[0]||''):''}</small>
  
  ${review&&state.changes?.some(x=>x.id===q.id&&x.before.stem&&x.at>r.end)?'<p>Question révisée depuis cette séance. La note d’origine est conservée. Consulte l’historique sous la correction.</p>':''}
- <h2 class="stem" id="questionStem">${esc(q.enonce)}</h2><div id="wholeChat"></div><div id="options"></div><div id="explain"></div></div></div>
+ <h2 class="stem" id="questionStem">${esc(q.enonce)}</h2><div id="wholeChat"></div><div id="options" tabindex="-1" role="group" aria-label="Propositions"></div><div id="explain"></div></div></div>
  <div class="dock" id="bar" role="group" aria-label="Actions de la séance"></div>`
  document.querySelector('main > #bar')?.remove()
  $('main').append(view.querySelector('#bar'))
@@ -414,11 +414,14 @@ function question(){
 function chatButton(id,label){
  return btn(id?'ChatGPT ↗':'Expliquer la question avec ChatGPT ↗','chat',id,'chatLink','aria-label="'+label+'"')
 }
+function answerFeedback(truth,checked){
+ return checked?(truth?'Bien cochée':'Cochée à tort'):(truth?'Oubliée':'Bien écartée')
+}
 function correctionReview(q,order,chosen,validated){
  const notes=new Map(),rows=[]
  for(const [i,id] of order.entries()){
   const p=q.propositions.find(p=>p.id===id),truth=q.reponsesCorrectes.includes(id)
-  const status=!validated?(truth?'Vrai':'Faux'):chosen.includes(id)?(truth?'Bien cochée':'Cochée à tort'):(truth?'Oubliée':'Bien écartée')
+  const status=validated?answerFeedback(truth,chosen.includes(id)):truth?'Vrai':'Faux'
   const note=!owner.get(q.id)?.custom&&Tutor.detail(q,p)
   const label='ABCDE'[i]
   if(note){
@@ -433,16 +436,18 @@ function correctionReview(q,order,chosen,validated){
 }
 function drawAnswers(){
  let r=session,i=r.i,q=byId.get(r.ids[i]),a=r.answers[i],show=review||!r.exam&&a,chosen=r.drafts[i]||a?.selected||[],s=E.summary(r)
+ $('#options').setAttribute('aria-label',show?'Correction des propositions':'Propositions')
  const order=r.orders[i],letter=id=>'ABCDE'[order.indexOf(id)]
 
  $('#wholeChat').innerHTML=show?chatButton('','Expliquer toute la question dans ChatGPT'):''
  $('#options').innerHTML=order.map(id=>{
  const p=q.propositions.find(p=>p.id===id),checked=chosen.includes(id),truth=q.reponsesCorrectes.includes(id)
  const cls=show?truth?checked?'right':'right omitted':checked?'wrong':'':checked?'on':''
+ const feedback=show&&a?answerFeedback(truth,checked):''
  const content=`<span class="box">${checked?'✓':''}</span><div class="itemBody"><b>${letter(id)}.</b> ${esc(p.texte)}`
  if(!show)return btn(content+'</div>','answer',id,'choice '+cls,'aria-pressed="'+checked+'"')
  const toggle=!owner.get(q.id)?.custom&&Tutor.detail(q,p)?btn('<span class="toggleWhy">Correction détaillée</span>','tutor',id,'detailToggle','aria-expanded="false" aria-controls="why-'+letter(id)+'"'):''
- return `<div class="itemFold"><div class="choice ${cls}">${content}<span class="whyItem">${truth?'Vrai':'Faux'}${Tutor.reason(p)?' · '+esc(Tutor.reason(p)):''}</span><div class="itemActions">${toggle}${chatButton(id,'Expliquer l’item '+letter(id)+' dans ChatGPT')}</div></div></div>${toggle?`<div id="why-${letter(id)}" class="tutor" aria-live="polite" hidden></div>`:''}</div>`
+ return `<div class="itemFold"><div class="choice ${cls}">${content}<span class="whyItem">${truth?'Vrai':'Faux'}${feedback?' · '+feedback:''}${Tutor.reason(p)?' · '+esc(Tutor.reason(p)):''}</span><div class="itemActions">${toggle}${chatButton(id,'Expliquer l’item '+letter(id)+' dans ChatGPT')}</div></div></div>${toggle?`<div id="why-${letter(id)}" class="tutor" aria-live="polite" hidden></div>`:''}</div>`
  }).join('')
  if(show&&a?.unsure)$('#options').insertAdjacentHTML('beforeend','<small>Hésitation signalée pour cette réponse</small>')
  $('#explain').innerHTML=show?`<section><b id="questionPoints" class="pts p${a?.points===1?1:a?.points?2:0}">${a?num(a.points)+' / 1':'Non validée'}</b><p>${esc(q.source)}</p><details class="wholeKey"><summary>Correction détaillée de la question</summary>${correctionReview(q,order,chosen,!!a)}<details><summary>Corrigé d’origine</summary><p>${esc(q.correction)}</p>${order.join('')!==q.propositions.map(p=>p.id).join('')?'<small>Repères du corrigé original　'+q.propositions.map(p=>p.id+' → '+letter(p.id)).join(' · ')+'</small>':''}</details></details>${issueButtons(q)}</section>`:''
@@ -450,7 +455,10 @@ function drawAnswers(){
 }
 function drawBar(r,i,show,a,chosen,s){
  const last=i===r.ids.length-1
- $('#bar').innerHTML=`${btn('‹','prev','','','aria-label="Précédent" '+(i?'':'disabled'))}<div class="score">${r.exam&&!review?s.n+(s.n===1?' validée':' validées'):`<b>${grade(s.grade)}</b><small>${s.good} justes · ${s.partial} part. · ${s.bad} fausses</small>`}</div>${!show&&(chosen.length||!r.exam)?btn(r.exam&&a?'Confirmer':'Valider ma réponse','validate',i,'primary',chosen.length?'':'disabled'):btn(last?(review?'Bilan':'Terminer'):'Suivant →','next',i,'primary',show&&a?'aria-describedby="questionPoints"':'')}`
+ const score=r.exam&&!review?s.n+(s.n===1?' validée':' validées'):
+  show?btn('<b>'+grade(s.grade)+'</b><small>Voir la correction</small>','seeCorrection','','correctionJump','aria-controls="options"'):
+  `<b>${grade(s.grade)}</b><small>${s.good} justes · ${s.partial} part. · ${s.bad} fausses</small>`
+ $('#bar').innerHTML=`${btn('‹','prev','','','aria-label="Précédent" '+(i?'':'disabled'))}<div class="score">${score}</div>${!show&&(chosen.length||!r.exam)?btn(r.exam&&a?'Confirmer':'Valider ma réponse','validate',i,'primary',chosen.length?'':'disabled'):btn(last?(review?'Bilan':'Terminer'):'Suivant →','next',i,'primary',show&&a?'aria-describedby="questionPoints"':'')}`
 }
 function pick(el,id){
  let r=session,i=r.i,q=byId.get(r.ids[i]);if(review||(!r.exam&&r.answers[i]))return
@@ -700,6 +708,13 @@ document.addEventListener('click',e=>{
  case 'answer':pick(b,v);break
  case 'flag':{let id=session.ids[session.i],on=state[v].includes(id)
  state.flagTimes??={fav:{},later:{}};state.flagTimes[v][id]=Date.now();state[v]=on?state[v].filter(x=>x!==id):[...state[v],id];b.classList.toggle('on',!on);b.setAttribute('aria-pressed',String(!on));save();break}
+ case 'seeCorrection':{
+  if(review||session&&!session.exam&&session.answers[session.i]){
+   const options=$('#options')
+   options.focus({preventScroll:true})
+   options.scrollIntoView({block:'start'})
+  }
+  break}
  case 'validate':validate(v,e.detail===0);break
  case 'next':next(v,e.detail===0);break
  case 'prev':move(session.i-1,e.detail===0);break
