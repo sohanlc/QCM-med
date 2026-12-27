@@ -34,9 +34,13 @@ function stats(qs,seen){
  for(const q of qs){let v=seen.get(q.id);if(v){done++;n+=v.n;points+=v.total;good+=v.correct}}
  return {done,count:qs.length,progress:qs.length?Math.round(done/qs.length*1000)/10:0,grade:n?20*points/n:null,mastery:n?Math.round(100*good/n):null}
 }
+// References to an option's letter or position depend on the source order.
+const optionReference=/\b(?:propositions?|réponses?|items?|options?)\s+(?:[«“"']\s*)?[A-E](?![\p{L}\p{M}\p{N}_-])/iu
+const relativeOption=/ci-dessus|précédentes?|toutes les autres|^[A-E] (et|ou) [A-E]/i
 function order(q,official){
- let ids=q.propositions.map(p=>p.id)
- return official||q.propositions.some(p=>/\b(?:propositions?|réponses?|items?)\s+[A-E]\b|ci-dessus|précédentes?|toutes les autres|^[A-E] (et|ou) [A-E]/i.test(p.texte))?ids:randomize(ids)
+ const ids=q.propositions.map(p=>p.id)
+ const dependsOnOrder=optionReference.test(q.enonce)||q.propositions.some(p=>optionReference.test(p.texte)||relativeOption.test(p.texte))
+ return official||dependsOnOrder?ids:randomize(ids)
 }
 function summary(s){
  const a=Object.values(s.answers), n=a.length
