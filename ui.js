@@ -513,13 +513,67 @@ function next(i,keyboard=false){
 }
 function exitRun(){
  const r=session,s=E.summary(r)
+ const pending=r.ids.map((_,i)=>i).filter(i=>!r.answers[i])
+ const drafts=pending.filter(i=>r.drafts?.[i]?.length)
+ const nextMissing=pending.find(i=>i>r.i)??pending[0]
  pop('Quitter la séance ?',`<p>${s.n} / ${r.ids.length} validées · ${r.ids.length-s.n} restantes${r.exam?'':' · '+grade(s.grade)}</p><p>Seules les réponses validées compteront dans ta note.</p>
+ ${drafts.length?'<p>En terminant, tu perdras '+drafts.length+(drafts.length===1?' brouillon.':' brouillons.')+'</p>'+btn('Revoir le brouillon · Q'+(drafts[0]+1),'jump',drafts[0],'full'):''}
+ ${nextMissing!=null&&!drafts.includes(nextMissing)?btn('Question à valider · Q'+(nextMissing+1),'jump',nextMissing,'full'):''}
  ${btn('Reprendre plus tard','pause','','full')}${btn('Terminer et obtenir ma note','finish','','primary full',s.n?'':'disabled')}${btn('Abandonner la séance','abandon','','plain full')}`)
 }
 function finish(){
  const r=session;if(!r||r.end||!Object.keys(r.answers).length)return toast('Valide au moins une question.')
  if(r.exam){for(const i of Object.keys(r.answers))state.attempts.push({...r.answers[i],id:r.id+':'+i,questionId:r.ids[i]});({seen,errors}=E.analytics(state.attempts))}
  state.activeRun=null;away=null;r.end=C.now();r.drafts={};save();result(r)
+}
+let drill=null
+modal.addEventListener('close',()=>{if(!modal.open)drill=null})
+function startDrill(r){
+ if(!r?.end)return
+ const cards=[]
+ for(const [i,a] of Object.entries(r.answers)){
+  const q=byId.get(r.ids[i])
+  if(!q)continue
+  for(const id of E.misses(q,r.orders[i],a)){
+   const p=q.propositions.find(p=>p.id===id)
+   if(p)cards.push({i,q,p})
+  }
+ }
+ if(!cards.length)return toast('Aucun item à reprendre avec le corrigé actuel.')
+ drill={cards,index:0,retry:[],round:1}
+ showCard()
+}
+function showCard(choice){
+ const d=drill
+ if(!d)return
+ const {i,q,p}=d.cards[d.index],truth=q.reponsesCorrectes.includes(p.id)
+ const revealed=choice!==undefined
+ const images=C.questionImages(q).map(im=>'<img style="width:100%;border-radius:12px" src="'+esc(im.src)+'" alt="'+esc(im.alt)+'"><small>'+esc(im.legende||'')+'</small>').join('')
+ let controls='<div class="tools">'+btn('Vrai','decide','yes','','style="flex:1"')+btn('Faux','decide','no','','style="flex:1"')+'</div>'
+ if(revealed){
+  const ok=choice===truth
+  if(!ok)d.retry.push(d.cards[d.index])
+  const why=Tutor.reason(p)
+  controls='<section role="status"><b>'+(ok?'Bien vu':'À reprendre')+' · '+(truth?'Vrai':'Faux')+'</b>'+(why?'<p>'+esc(why)+'</p>':'')+'<small>'+esc(q.source)+'</small></section>'+
+   btn(d.index+1===d.cards.length?'Voir le bilan':'Carte suivante','advanceCard','','primary full')
+ }
+ pop('Carte '+(d.index+1)+' / '+d.cards.length,
+  '<small>Tour '+d.round+' · Question '+(+i+1)+' · Sans effet sur tes statistiques</small><p>'+esc(q.enonce)+'</p>'+images+
+  '<section><b>'+esc(p.texte)+'</b></section>'+controls)
+ const target=revealed?$('#panel [role="status"]'):$('#heading')
+ target.tabIndex=-1
+ target.focus({preventScroll:true})
+ if(revealed)target.scrollIntoView({block:'nearest'})
+}
+function advanceCard(){
+ const d=drill
+ if(!d)return
+ if(++d.index<d.cards.length)return showCard()
+ const n=d.retry.length
+ pop('Bilan du tour '+d.round,'<p>'+ (d.cards.length-n)+' / '+d.cards.length+' réponses justes</p>'+
+  (n?btn('Reprendre les erreurs ('+n+')','retryCards','','primary full'):'<p>Tu as réussi toutes les cartes de ce tour.</p>')+
+  btn('Retour au bilan de séance','close','','full'))
+ $('#panel [data-a="retryCards"], #panel .full').focus()
 }
 function incorrectItems(r,page=0){
  const mistakes=[]
@@ -539,7 +593,7 @@ function result(r){
  let previous=state.runs.find(x=>x.end&&x.end<r.end&&x.sem===r.sem&&x.name===r.name&&x.exam===r.exam)
  view.innerHTML=`<h1>Bilan de séance</h1><div class="hero"><div><div class="tag">${esc(r.name)}</div><h2>${grade(s.grade)} · ${pc(Math.round(s.grade*5))}</h2><p>${num(s.grade*s.n/20)} points sur ${s.n} · ${r.ids.length-s.n} non évaluées</p></div></div>
  ${state.attempts.some(a=>a.neutral&&a.id.startsWith(r.id+':'))?'<p>Note historique. Certaines réponses ont été neutralisées dans les statistiques après correction.</p>':''}<section><b>${s.good} justes　 ${s.partial} partielles　 ${s.bad} fausses</b><details><summary>Voir le détail des résultats</summary>${previous?'Séance précédente · '+grade(E.summary(previous).grade):''}<h3>Matières</h3>${breakdown(q=>q.matiere)}<h3>Cours</h3>${breakdown(q=>q.cours)}</details>
- ${btn('Consulter la correction','review',r.id,'primary full')}${s.n>s.good?btn('Voir uniquement les items ratés','missPage',r.id,'full'):''}${Object.values(r.answers).some(a=>a.unsure)?btn('Rejouer mes hésitations','retryDoubts',r.id,'full'):''}</section><div class="tools">${btn('Nouvelle série','again',r.id)}${btn('Refaire mes erreurs','redoErrors',r.id,'',s.n===s.good?'disabled':'')}${btn('Refaire la série','repeat',r.id)}</div>`
+ ${btn('Consulter la correction','review',r.id,'primary full')}${s.n>s.good?btn('Cartes vrai / faux · Mes erreurs','cards',r.id,'full')+btn('Voir uniquement les items ratés','missPage',r.id,'full'):''}${s.n<r.ids.length?btn('Faire les questions non évaluées ('+(r.ids.length-s.n)+')','skipped',r.id,'full'):''}${Object.values(r.answers).some(a=>a.unsure)?btn('Rejouer mes hésitations','retryDoubts',r.id,'full'):''}</section><div class="tools">${btn('Nouvelle série','again',r.id)}${btn('Refaire mes erreurs','redoErrors',r.id,'',s.n===s.good?'disabled':'')}${btn('Refaire la série','repeat',r.id)}</div>`
 }
 function grid(page=Math.floor(session.i/60)){
  const r=session,offset=60*page,total=r.ids.length,blind=r.exam&&!review
@@ -721,6 +775,17 @@ document.addEventListener('click',e=>{
  case 'quick':quickSetup();break
  case 'budget':quickUpdate(+v);break
  case 'quickStart':if(modal.open&&quickItems.length){start(quickItems);quickItems=[]}break
+ case 'cards':startDrill(run());break
+ case 'decide':showCard(v==='yes');break
+ case 'advanceCard':advanceCard();break
+ case 'retryCards':if(drill?.retry.length){
+  drill={cards:drill.retry,index:0,retry:[],round:drill.round+1}
+  showCard()
+ }break
+ case 'skipped':{
+  const r=run()
+  if(r?.end)start(r.ids.filter((id,i)=>!r.answers[i]).map(id=>byId.get(id)).filter(Boolean))
+  break}
  case 'missPage':incorrectItems(run(),Number(b.dataset.index||0));break
  case 'inspect':openRun({...run(),i:+b.dataset.index},true);break
  case 'retryDoubts':{let r=run();start(r.ids.filter((id,i)=>r.answers[i]?.unsure).map(id=>byId.get(id)));break}
