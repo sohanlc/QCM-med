@@ -390,6 +390,7 @@ function clock(){
 
 
 function unique(q){return Study.single(q)}
+function needsSingleChoice(q,selected){return selected.length>1&&unique(q)}
 function question(){
  Tutor.close()
  let r=session,i=r.i,q=byId.get(r.ids[i]),c=owner.get(q.id),s=E.summary(r),imgs=C.questionImages(q)
@@ -437,9 +438,11 @@ function correctionReview(q,order,chosen,validated){
 function drawAnswers(){
  let r=session,i=r.i,q=byId.get(r.ids[i]),a=r.answers[i],show=review||!r.exam&&a,chosen=r.drafts[i]||a?.selected||[],s=E.summary(r)
  $('#options').setAttribute('aria-label',show?'Correction des propositions':'Propositions')
+ const conflict=!show&&needsSingleChoice(q,chosen)
+ const keepAnswer=conflict&&a&&!r.drafts[i]
  const order=r.orders[i],letter=id=>'ABCDE'[order.indexOf(id)]
 
- $('#wholeChat').innerHTML=show?chatButton('','Expliquer toute la question dans ChatGPT'):''
+ $('#wholeChat').innerHTML=show?chatButton('','Expliquer toute la question dans ChatGPT'):keepAnswer?'<p role="status">Ta réponse déjà validée est conservée. Pour la modifier, choisis une seule proposition dans ce QRU.</p>':conflict?'<p role="alert">Cette question est maintenant un QRU. Sélectionne une seule proposition pour remplacer tes anciens choix.</p>':''
  $('#options').innerHTML=order.map(id=>{
  const p=q.propositions.find(p=>p.id===id),checked=chosen.includes(id),truth=q.reponsesCorrectes.includes(id)
  const cls=show?truth?checked?'right':'right omitted':checked?'wrong':'':checked?'on':''
@@ -451,19 +454,22 @@ function drawAnswers(){
  }).join('')
  if(show&&a?.unsure)$('#options').insertAdjacentHTML('beforeend','<small>Hésitation signalée pour cette réponse</small>')
  $('#explain').innerHTML=show?`<section><b id="questionPoints" class="pts p${a?.points===1?1:a?.points?2:0}">${a?num(a.points)+' / 1':'Non validée'}</b><p>${esc(q.source)}</p><details class="wholeKey"><summary>Correction détaillée de la question</summary>${correctionReview(q,order,chosen,!!a)}<details><summary>Corrigé d’origine</summary><p>${esc(q.correction)}</p>${order.join('')!==q.propositions.map(p=>p.id).join('')?'<small>Repères du corrigé original　'+q.propositions.map(p=>p.id+' → '+letter(p.id)).join(' · ')+'</small>':''}</details></details>${issueButtons(q)}</section>`:''
- drawBar(r,i,show,a,chosen,s)
+ drawBar(r,i,show,a,keepAnswer?[]:chosen,s,conflict)
 }
-function drawBar(r,i,show,a,chosen,s){
+function drawBar(r,i,show,a,chosen,s,conflict){
  const last=i===r.ids.length-1
  const score=r.exam&&!review?s.n+(s.n===1?' validée':' validées'):
   show?btn('<b>'+grade(s.grade)+'</b><small>Voir la correction</small>','seeCorrection','','correctionJump','aria-controls="options"'):
   `<b>${grade(s.grade)}</b><small>${s.good} justes · ${s.partial} part. · ${s.bad} fausses</small>`
- $('#bar').innerHTML=`${btn('‹','prev','','','aria-label="Précédent" '+(i?'':'disabled'))}<div class="score">${score}</div>${!show&&(chosen.length||!r.exam)?btn(r.exam&&a?'Confirmer':'Valider ma réponse','validate',i,'primary',chosen.length?'':'disabled'):btn(last?(review?'Bilan':'Terminer'):'Suivant →','next',i,'primary',show&&a?'aria-describedby="questionPoints"':'')}`
+ $('#bar').innerHTML=`${btn('‹','prev','','','aria-label="Précédent" '+(i?'':'disabled'))}<div class="score">${score}</div>${!show&&(chosen.length||!r.exam)?btn(r.exam&&a?'Confirmer':'Valider ma réponse','validate',i,'primary',chosen.length&&!conflict?'':'disabled'):btn(last?(review?'Bilan':'Terminer'):'Suivant →','next',i,'primary',show&&a?'aria-describedby="questionPoints"':'')}`
 }
 function pick(el,id){
  let r=session,i=r.i,q=byId.get(r.ids[i]);if(review||(!r.exam&&r.answers[i]))return
  let a=r.drafts[i]||r.answers[i]?.selected||[]
- r.drafts[i]=a.includes(id)?a.filter(x=>x!==id):unique(q)?[id]:[...a,id]
+ if(needsSingleChoice(q,a)){
+  $('#wholeChat').innerHTML=''
+  r.drafts[i]=[id]
+ }else r.drafts[i]=a.includes(id)?a.filter(x=>x!==id):unique(q)?[id]:[...a,id]
  if(r.exam)delete r.answers[i]
  for(let b of $('#options').children){if(b.dataset.a!=='answer')continue;let on=r.drafts[i].includes(b.dataset.v);b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));b.firstElementChild.textContent=on?'✓':''}
  if(r.exam){drawBar(r,i,false,r.answers[i],r.drafts[i],E.summary(r))
@@ -474,7 +480,7 @@ function pick(el,id){
 function validate(i,keyboard=false){
  let r=session;if(review||r.i!==+i||(!r.exam&&r.answers[i]))return
  let q=byId.get(r.ids[i]),selected=r.drafts[i]||r.answers[i]?.selected
- if(!selected?.length)return
+ if(!selected?.length||needsSingleChoice(q,selected))return
  let a={selected,unsure:!!r.doubts?.[i],at:C.now(),...C.score(q,selected,{mode:'p2'})}
  r.answers[i]=a;delete r.drafts[i]
  if(!r.exam){
