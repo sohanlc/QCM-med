@@ -109,14 +109,22 @@ function restorePosition(r){
  try{pos=JSON.parse(sessionStorage.getItem('qcmed-position'))}catch{}
  if(!pos||pos[0]!==r.id||pos[1]!==r.i)return
  if(pos[3])$('#view [data-a="focus"]')?.click()
- const restore=()=>{if(session===r&&r.i===pos[1])view.scrollTop=pos[2]}
- restore()
- const imgs=[...view.querySelectorAll('img')].filter(x=>!x.complete)
- if(imgs.length){
-  let touched=false
-  view.addEventListener('pointerdown',()=>{touched=true},{once:true})
-  Promise.allSettled(imgs.map(x=>x.decode())).then(()=>{if(!touched)restore()})
- }
+ const stem=$('#questionStem')
+ view.scrollTop=pos[2]
+ const restoredTop=view.scrollTop
+ if(restoredTop===pos[2])return
+ const images=[...view.querySelectorAll('img')].filter(image=>!image.complete)
+ if(!images.length)return
+ let pointerUsed=false
+ const onPointer=()=>{pointerUsed=true}
+ view.addEventListener('pointerdown',onPointer,{once:true})
+ Promise.allSettled(images.map(image=>image.decode())).then(()=>{
+  view.removeEventListener('pointerdown',onPointer)
+  // Late images can make the saved offset reachable. Keep any newer position.
+  if(!pointerUsed&&session===r&&r.i===pos[1]&&$('#questionStem')===stem&&view.scrollTop===restoredTop){
+   view.scrollTop=pos[2]
+  }
+ })
 }
 function returnRun(){
  const r=state.runs.find(x=>x.id===away?.id&&!x.end&&isSem(x))
