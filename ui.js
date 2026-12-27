@@ -536,7 +536,7 @@ function startDrill(r){
   if(!q)continue
   for(const id of E.misses(q,r.orders[i],a)){
    const p=q.propositions.find(p=>p.id===id)
-   if(p)cards.push({i,q,p})
+   if(p)cards.push({i,q,p,order:r.orders[i]})
   }
  }
  if(!cards.length)return toast('Aucun item à reprendre avec le corrigé actuel.')
@@ -545,21 +545,29 @@ function startDrill(r){
 }
 function showCard(choice){
  const d=drill
- if(!d)return
- const {i,q,p}=d.cards[d.index],truth=q.reponsesCorrectes.includes(p.id)
+ if(!d||d.index>=d.cards.length)return
+ const {i,q,p,order}=d.cards[d.index],truth=q.reponsesCorrectes.includes(p.id)
+ const letter='ABCDE'[order.indexOf(p.id)]
+ const label=letter===p.id?letter:letter+' (source '+p.id+')'
+ const dependent=/précédentes?|ci-dessus|toutes les autres|(?:réponses?|propositions?|items?)\s+[A-E]\b/i.test(p.texte)
+ const others=q.propositions.filter(x=>x.id!==p.id).map(x=>'<p><b>'+esc(x.id)+'.</b> '+esc(x.texte)+'</p>').join('')
+ const context='<details'+(dependent?' open':'')+'><summary>Autres propositions · ordre source</summary>'+others+'</details>'
+ const negative=/\bne (?:fait|font|sont|correspond|correspondent|doit|doivent) pas\b|\b(?:fausses?|inexactes?|erronées?)\s*\?/i.test(q.enonce)
  const revealed=choice!==undefined
+ if(revealed&&d.revealed)return
+ d.revealed=revealed
  const images=C.questionImages(q).map(im=>'<img style="width:100%;border-radius:12px" src="'+esc(im.src)+'" alt="'+esc(im.alt)+'"><small>'+esc(im.legende||'')+'</small>').join('')
- let controls='<div class="tools">'+btn('Vrai','decide','yes','','style="flex:1"')+btn('Faux','decide','no','','style="flex:1"')+'</div>'
+ let controls='<div class="tools">'+btn(negative?'À cocher':'Vrai','decide','yes','','style="flex:1"')+btn(negative?'À écarter':'Faux','decide','no','','style="flex:1"')+'</div>'
  if(revealed){
   const ok=choice===truth
   if(!ok)d.retry.push(d.cards[d.index])
   const why=Tutor.reason(p)
-  controls='<section role="status"><b>'+(ok?'Bien vu':'À reprendre')+' · '+(truth?'Vrai':'Faux')+'</b>'+(why?'<p>'+esc(why)+'</p>':'')+'<small>'+esc(q.source)+'</small></section>'+
+  controls='<section role="status"><b>'+(ok?'Bien vu':'À reprendre')+' · '+(negative?(truth?'À cocher':'À écarter'):(truth?'Vrai':'Faux'))+'</b>'+(why?'<p>'+esc(why)+'</p>':'')+'<small>'+esc(q.source)+'</small></section>'+
    btn(d.index+1===d.cards.length?'Voir le bilan':'Carte suivante','advanceCard','','primary full')
  }
  pop('Carte '+(d.index+1)+' / '+d.cards.length,
   '<small>Tour '+d.round+' · Question '+(+i+1)+' · Sans effet sur tes statistiques</small><p>'+esc(q.enonce)+'</p>'+images+
-  '<section><b>'+esc(p.texte)+'</b></section>'+controls)
+  '<section><b>'+esc(label)+'. '+esc(p.texte)+'</b></section>'+context+controls)
  const target=revealed?$('#panel [role="status"]'):$('#heading')
  target.tabIndex=-1
  target.focus({preventScroll:true})
@@ -567,7 +575,8 @@ function showCard(choice){
 }
 function advanceCard(){
  const d=drill
- if(!d)return
+ if(!d?.revealed)return
+ d.revealed=false
  if(++d.index<d.cards.length)return showCard()
  const n=d.retry.length
  pop('Bilan du tour '+d.round,'<p>'+ (d.cards.length-n)+' / '+d.cards.length+' réponses justes</p>'+
