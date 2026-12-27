@@ -399,7 +399,7 @@ function question(){
  view.setAttribute('role','region')
  view.setAttribute('aria-labelledby','questionStem')
  $('#crumb').textContent=review?'Correction':r.exam?'Examen':'Entraînement'
- view.innerHTML=`<div class="line"><div>${btn(review?'‹ Bilan':'‹ Quitter',review?'result':'exit',r.id,'plain')}${btn((i+1)+' / '+r.ids.length+' ▦','grid')} <b id="clock"></b></div>${btn(focusMode?'Afficher le menu':'Concentration','focus','','plain')}</div>
+ view.innerHTML=`<div class="line"><div>${btn(review?'‹ Bilan':'‹ Quitter',review?'result':'exit',r.id,'plain')}${btn((i+1)+' / '+r.ids.length+' ▦','grid','','','aria-label="Grille des questions, question '+(i+1)+' sur '+r.ids.length+'" aria-haspopup="dialog"')} <b id="clock"></b></div>${btn(focusMode?'Afficher le menu':'Concentration','focus','','plain')}</div>
  ${meter(100*s.n/r.ids.length)}
  <div class="line"><small>${esc(c.matiere)}　/　${esc(label(c))}</small><div class="tools">${['fav','later'].map((k,j)=>btn((j?'⚑ À revoir':'★ Favori'),'flag',k,state[k].includes(q.id)?'on':'','aria-pressed="'+state[k].includes(q.id)+'"')).join('')}</div></div>
  <div class="question ${imgs.length?'illustrated':''}">${imgs.length?`<div class="images">${imgs.map((im,j)=>btn(`<img decoding="async" src="${esc(im.src)}" alt="${esc(im.alt)}"><small>${esc(im.legende||'Agrandir')}</small>`,'zoom',j,'plain')).join('')}</div>`:''}
@@ -542,11 +542,35 @@ function result(r){
  ${btn('Consulter la correction','review',r.id,'primary full')}${s.n>s.good?btn('Voir uniquement les items ratés','missPage',r.id,'full'):''}${Object.values(r.answers).some(a=>a.unsure)?btn('Rejouer mes hésitations','retryDoubts',r.id,'full'):''}</section><div class="tools">${btn('Nouvelle série','again',r.id)}${btn('Refaire mes erreurs','redoErrors',r.id,'',s.n===s.good?'disabled':'')}${btn('Refaire la série','repeat',r.id)}</div>`
 }
 function grid(page=Math.floor(session.i/60)){
- let r=session,offset=60*page
- pop('Questions',`${r.ids.length>60?'<div class="line">'+btn('‹','gridPage',page-1,'',page?'':'disabled')+(offset+1)+' – '+Math.min(offset+60,r.ids.length)+' / '+r.ids.length+btn('›','gridPage',page+1,'',offset+60<r.ids.length?'':'disabled')+'</div>':''}<div class="grid">${r.ids.slice(offset,offset+60).map((id,j)=>{let i=offset+j,a=r.answers[i];return btn((i+1)+(state.later.includes(id)?' ⚑':''),'jump',i,(a?r.exam&&!review?'on':a.points===1?'right':a.points?'mid':'wrong':'')+(r.i===i?' here':''))}).join('')}</div>`)
+ const r=session,offset=60*page,total=r.ids.length,blind=r.exam&&!review
+ const draft=i=>!review&&!r.answers[i]&&!!r.drafts?.[i]?.length
+ const remaining=[],marked=new Set(state.later)
+ let drafts=0
+ r.ids.forEach((_,i)=>{
+  if(!r.answers[i])remaining.push(i)
+  if(draft(i))drafts++
+ })
+ const target=remaining.find(i=>i>r.i)??remaining[0]
+ const summary=review
+  ?(total-remaining.length)+' / '+total+' évaluées'
+  :remaining.length+' à valider sur '+total+(drafts?' · ✎ '+drafts+(drafts===1?' brouillon':' brouillons'):'')
+ const shortcut=!review&&target!=null&&target!==r.i
+  ?btn('Prochaine à valider · '+(target+1),'jump',target,'full'):''
+ const pages=total>60?'<div class="line">'+
+  btn('‹','gridPage',page-1,'','aria-label="Page précédente"'+(page?'':' disabled'))+
+  (offset+1)+' – '+Math.min(offset+60,total)+' / '+total+
+  btn('›','gridPage',page+1,'','aria-label="Page suivante"'+(offset+60<total?'':' disabled'))+'</div>':''
+ const cells=r.ids.slice(offset,offset+60).map((id,j)=>{
+  const i=offset+j,a=r.answers[i],flag=marked.has(id)
+  const status=!a?(review?'non évaluée':draft(i)?'brouillon non validé':'sans réponse')
+   :blind?'validée':a.points===1?'juste':a.points?'partiellement juste':'fausse'
+  const color=!a?'':blind?'on':a.points===1?'right':a.points?'mid':'wrong'
+  const label='Question '+(i+1)+', '+status+(flag?', à revoir':'')
+  return btn((i+1)+(draft(i)?' ✎':'')+(flag?' ⚑':''),'jump',i,color+(i===r.i?' here':''),
+   'aria-label="'+label+'"'+(i===r.i?' aria-current="step"':''))
+ }).join('')
+ pop('Questions','<p>'+summary+'</p>'+shortcut+pages+'<div class="grid">'+cells+'</div>')
 }
-
-
 function exportFile(){
  const link=document.createElement('a')
  link.href=URL.createObjectURL(new Blob([JSON.stringify({format:'qcmed-beta-2',state,custom:courses.filter(c=>c.custom)})],{type:'application/json'}))
@@ -724,7 +748,7 @@ document.addEventListener('click',e=>{
  case 'validate':validate(v,e.detail===0);break
  case 'next':next(v,e.detail===0);break
  case 'prev':move(session.i-1,e.detail===0);break
- case 'gridPage':grid(+v);break
+ case 'gridPage':grid(+v);if(e.detail===0){const heading=$('#heading');heading.tabIndex=-1;heading.focus({preventScroll:true})}break
  case 'grid':grid();break
  case 'jump':move(+v,e.detail===0);break
  case 'exit':exitRun();break
