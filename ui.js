@@ -102,12 +102,23 @@ function restoreAwayPage(){
 }
 function rememberPosition(){
  if(!session||review)return
- try{sessionStorage.setItem('qcmed-position',JSON.stringify([session.id,session.i,view.scrollTop,focusMode]))}catch{}
+ const pendingIds=new Set(state.runs.filter(r=>!r.end&&r.id!==session.id).map(r=>r.id))
+ const positions=savedPositions().filter(pos=>pendingIds.has(pos[0]))
+ if(!session.end)positions.unshift([session.id,session.i,view.scrollTop,focusMode])
+ try{sessionStorage.setItem('qcmed-position',JSON.stringify(positions))}catch{}
+}
+function savedPositions(){
+ try{
+  const data=JSON.parse(sessionStorage.getItem('qcmed-position'))
+  if(!Array.isArray(data))return []
+  // Older tabs saved a single position.
+  const positions=Array.isArray(data[0])?data:[data]
+  return positions.filter(p=>Array.isArray(p)&&typeof p[0]==='string'&&Number.isInteger(p[1])&&Number.isFinite(p[2])&&typeof p[3]==='boolean')
+ }catch{return []}
 }
 function restorePosition(r){
- let pos
- try{pos=JSON.parse(sessionStorage.getItem('qcmed-position'))}catch{}
- if(!pos||pos[0]!==r.id||pos[1]!==r.i)return
+ const pos=savedPositions().find(p=>p[0]===r.id&&p[1]===r.i)
+ if(!pos)return
  if(pos[3])$('#view [data-a="focus"]')?.click()
  const stem=$('#questionStem')
  view.scrollTop=pos[2]
