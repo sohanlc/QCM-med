@@ -187,8 +187,11 @@ function adminPage(){
  <small>Le portail s’ouvre dans un nouvel onglet. Si une connexion est demandée, utilise ton compte administrateur.</small></section>
  <section><h2>Mon compte sur cet appareil</h2><div class="tools">${btn('Mes signalements ('+(state.reports||[]).length+')','reports')}${btn('Synchroniser','syncNow')}</div></section>`
 }
+let libraryTop=0
 const navTitles={Bibliothèque:'Cours',Révisions:'Réviser',Statistiques:'Résultats'}
 function go(page,section=''){
+ const top=page==='Bibliothèque'&&section==='restore'&&screen!=='Bibliothèque'?libraryTop:0
+ if(page==='Bibliothèque')libraryTop=0
  if(!Object.hasOwn(path,page)||page==='Admin'&&!membership.isAdmin())page='Accueil'
  const entry=history.state
  if(away&&entry?.qcAway===away.id&&entry.page!==page)history.replaceState({...entry,page},'')
@@ -210,7 +213,7 @@ function go(page,section=''){
  if(page==='Bibliothèque')list()
  if(page==='Accueil'||page==='Bibliothèque')warmSearch()
  if(page==='Accueil'&&upcoming&&!updating)setTimeout(()=>{if(screen==='Accueil')syncNow()},100)
- window.scrollTo(0,0)
+ window.scrollTo(0,top)
 }
 const meter=n=>`<progress max="100" value="${n}"></progress>`
 const metric=(k,v,sub)=>`<div class="metric"><small>${k}</small><strong>${v}</strong><small>${sub}</small></div>`
@@ -295,7 +298,8 @@ function list(){
  const a=filtered()
  const word=norm(search.trim())
  $('#rows').innerHTML=`<small>${a.length} cours · ${a.reduce((n,c)=>n+c.questions.length,0)} questions</small>`+
- (a.length?a.map(c=>row(c)+(deep&&word?btn('Voir les résultats du cours','indexMore',c.id,'plain'):'')).join(''):'<p>Aucun cours ne correspond aux filtres.</p>'+btn('Réinitialiser les filtres','resetList'))
+ (!a.length||subject||wantedWeeks.size||word||deep?btn('Réinitialiser les filtres','resetList','','plain'):'')+
+ (a.length?a.map(c=>row(c)+(deep&&word?btn('Voir les résultats du cours','indexMore',c.id,'plain'):'')).join(''):'<p>Aucun cours ne correspond aux filtres.</p>')
  $('#choose').innerHTML=multi&&selected.size?`<div class="dock">${btn('Commencer · '+selected.size+' cours','chosen','','primary')}</div>`:''
 }
 function showMatches(id){
@@ -832,8 +836,13 @@ document.addEventListener('click',e=>{
  case 'go':
  if(session&&!review){visit(v);break}
  if(!session&&away&&v===away.tab){returnRun();break}
- multi=false;selected.clear();wantedWeeks.clear();subject=week=search='';deep=false;go(v);break
- case 'subject':subject=v;wantedWeeks.clear();search=week='';multi=false;go('Bibliothèque');break
+ if(screen==='Bibliothèque')libraryTop=Math.max(0,window.scrollY)
+ multi=false;selected.clear()
+ if(v!=='Bibliothèque')go(v)
+ else if(b.closest('nav'))go(v,'restore')
+ else{wantedWeeks.clear();subject=week=search='';deep=false;go(v)}
+ break
+ case 'subject':selected.clear();deep=false;subject=v;wantedWeeks.clear();search=week='';multi=false;go('Bibliothèque');break
  case 'sync':syncNow();break
  case 'reload':location.reload();break
  case 'multi':{const y=scrollY;multi=!multi;selected.clear();go(screen);window.scrollTo(0,y);break}
@@ -946,7 +955,7 @@ document.addEventListener('change',e=>{
 })
 function switchTerm(value){
  if(!readyApp||blocked||session&&!review){apply();return}
- state.sem=+value;$('#term').value=String(value);if(typeof Desk!=="undefined")Desk.reset();qs=current().flatMap(c=>c.questions);lookup.clear();deep=false;multi=false;selected.clear();wantedWeeks.clear();search=subject=week='';globalStats=false;save();go('Accueil')}
+ libraryTop=0;state.sem=+value;$('#term').value=String(value);if(typeof Desk!=="undefined")Desk.reset();qs=current().flatMap(c=>c.questions);lookup.clear();deep=false;multi=false;selected.clear();wantedWeeks.clear();search=subject=week='';globalStats=false;save();go('Accueil')}
 modal.addEventListener('close',()=>{if(!state.intro&&db&&readyApp){state.intro=true;save()}})
 window.addEventListener('pagehide',()=>{rememberPosition();if(session&&!review&&session.left)save()})
 boot()
