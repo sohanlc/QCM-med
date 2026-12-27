@@ -165,6 +165,7 @@ document.addEventListener('visibilitychange',()=>{
  if(document.hidden)rememberPosition()
  else if(session&&!review&&session.left)clock()
 })
+window.addEventListener('pageshow',e=>{if(e.persisted)clock()})
 let gesture
 modal.addEventListener('touchstart',e=>{
  const touch=e.touches[0]
@@ -422,15 +423,20 @@ function openRun(r,readOnly=false){
  away=null
  }
  modal.close();review=readOnly;session=r;screen='Séance';focusMode=false
- if(!readOnly){if(r.left>0&&r.anchor)r.left=Math.max(1,r.left-(Date.now()-r.anchor));r.anchor=Date.now();save()}
+ if(!readOnly){if(!r.anchor)r.anchor=Date.now();save()}
  clearInterval(tick);question();if(!readOnly)restorePosition(r);if(!readOnly&&r.left>0){tick=setInterval(clock,500);clock()}
 }
 function remaining(){return session.left>0?Math.max(0,session.left-(Date.now()-session.anchor)):0}
 function clock(){
- if(!session||!$('#clock'))return
+ if(!session||review||!session.left||document.hidden||!$('#clock'))return
  let s=Math.ceil(remaining()/1000)
  $('#clock').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
- if(s===0){clearInterval(tick);session.left=0;save();pop('Temps écoulé',btn('Terminer maintenant','finish')+btn('Continuer sans chrono','close','','primary'))}
+ // Leave any open form intact. The next tick will retry after it closes.
+ if(s>0||modal.open)return
+ clearInterval(tick);session.left=0;save()
+ const pending=session.ids.some((_,i)=>!session.answers[i])
+ const end=pending?btn('Vérifier avant de terminer','exit'):btn('Terminer maintenant','finish')
+ pop('Temps écoulé',end+btn('Continuer sans chrono','close','','primary'))
 }
 
 
@@ -903,7 +909,13 @@ document.addEventListener('click',e=>{
  case 'export':exportFile();break
  }
 })
-function pause(page){state.activeRun=null;session.left=remaining();session.anchor=null;save();multi=false;selected.clear();go(page)}
+function pause(page){
+ state.activeRun=null
+ const left=remaining()
+ // Keep an expired deadline until the alert can be shown on return.
+ if(left>0||!session.left){session.left=left;session.anchor=null}
+ save();multi=false;selected.clear();go(page)
+}
 document.addEventListener('input',e=>{
  let {id,value,checked}=e.target
  if(id==='search'){search=value;clearTimeout(searchTimer);if(deep)searchTimer=setTimeout(()=>{if($('#rows'))list()},140);else list()}
@@ -926,6 +938,6 @@ function switchTerm(value){
  if(!readyApp||blocked||session&&!review){apply();return}
  state.sem=+value;$('#term').value=String(value);if(typeof Desk!=="undefined")Desk.reset();qs=current().flatMap(c=>c.questions);lookup.clear();deep=false;multi=false;selected.clear();wantedWeeks.clear();search=subject=week='';globalStats=false;save();go('Accueil')}
 modal.addEventListener('close',()=>{if(!state.intro&&db&&readyApp){state.intro=true;save()}})
-window.addEventListener('pagehide',()=>{rememberPosition();if(session&&!review&&session.left){session.left=remaining();session.anchor=Date.now();save()}})
+window.addEventListener('pagehide',()=>{rememberPosition();if(session&&!review&&session.left)save()})
 boot()
 
