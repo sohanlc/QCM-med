@@ -178,7 +178,6 @@ html:has(body.running),body.running{overflow:hidden;overscroll-behavior:none}
 .tools:has(#search) label{display:flex;align-items:center;gap:6px;min-height:44px;margin:0}
 .tools:has(#subject){padding-bottom:18px;border-bottom:1px solid var(--edge)}
 @media(max-width:700px){
- #view>.line:has(>h1)>[data-a=new]{width:100%}
  #view>.tools:has(#search){gap:2px;margin-bottom:4px}
  #view>.tools:has(#search) input[type=search]{flex-basis:100%;min-width:0}
  #view>.tools:has(#subject){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:4px}
@@ -206,3 +205,31 @@ html:has(body.running),body.running{overflow:hidden;overscroll-behavior:none}
 #panel>section{padding:var(--space);line-height:1.55}
 #panel>.tools{gap:10px;margin-block:14px}
 #panel>.full{margin-block:14px}
+
+/* Navigation par usage */
+#view>.row+h1,#view>details+h1{margin-top:30px}
+#view>.training{display:grid;grid-template-columns:1fr clamp(72px,22vw,140px);gap:16px}
+.training .ring{grid-area:1/2;width:100%}
+.training p{margin-bottom:0}
+.launch,.examLinks,.resultSwitch{display:flex;gap:12px}
+.launch{grid-column:1/-1;flex-wrap:wrap}
+.launch [data-a=new]{color:white;background:transparent;border:1px solid #ffffff99}
+.examLinks button{flex:1;padding-block:16px}
+.resultSwitch{padding:4px;background:var(--paper);border:1px solid var(--divider);border-radius:16px;margin-block:20px;gap:4px}
+.resultSwitch button{flex:1;border:0;padding-inline:5px}
+.resultSwitch button:not(.on){color:var(--sub)}
+.actionList{background:var(--paper);border:1px solid var(--divider);border-radius:16px}
+.actionList .row{margin:0;padding:var(--space);border:none;background:transparent;border-radius:0}
+.actionList .row+.row{border-top:1px solid var(--edge)}
+.actionList .row>b,.historyRow>b{white-space:nowrap;flex-shrink:0}
+.actionList .row:focus-visible{outline-offset:-3px}
+@media(hover:hover){.actionList .row:enabled:hover{color:var(--link)}}
+@media(max-width:700px){
+ .launch,.examLinks{gap:9px}
+ .launch button{flex:1;padding-inline:6px}
+ .examLinks button{line-height:1.4}
+}
+@media(max-width:370px){
+ .launch,.examLinks{flex-direction:column}
+ #view>.training{gap:10px}
+}

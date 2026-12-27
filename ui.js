@@ -82,7 +82,7 @@ async function boot(){
  }catch(e){$('#qcLogin')?.remove();$('main').inert=false;$('aside').inert=false;console.error(e);$('#load').innerHTML=`<h2>Chargement interrompu</h2>${esc(e.message)}<p>Les fichiers terminés restent sur cet appareil.</p>${btn('Réessayer','reload','','primary')}`}
 }
 function welcome(i){
- const steps=[['Bienvenue sur QCMed','La banque de questions est prête. Choisis une matière ou lance une série depuis l’accueil.'],['À ton rythme','Les questions inédites passent en premier. Tu peux reprendre une séance ou la terminer en étant noté sur tes réponses validées.'],['Installer QCMed',installHelp()+'<p>Connecte-toi au même compte sur tes appareils pour retrouver tes résultats.</p>']]
+ const steps=[['Bienvenue sur QCMed','La banque de questions est prête. Lance un entraînement ou un examen depuis l’accueil. Choisis une matière dans Cours, retrouve tes erreurs dans Réviser et tes bilans dans Résultats.'],['À ton rythme','Les questions inédites passent en premier. Tu peux reprendre une séance ou la terminer en étant noté sur tes réponses validées.'],['Installer QCMed',installHelp()+'<p>Connecte-toi au même compte sur tes appareils pour retrouver tes résultats.</p>']]
  pop(steps[i][0],`<p>${steps[i][1]}</p><div class="line">${btn('Passer','skip')}<small>${i+1} / 3</small>${btn(i===2?'Commencer':'Suivant',i===2?'skip':'welcome',i+1,'primary')}</div>`)
 }
 function apply(){document.documentElement.dataset.mode=state.theme;document.documentElement.style.setProperty('--blue',state.color);document.documentElement.style.fontSize=state.font+'px';$('#term').value=state.sem}
@@ -186,7 +186,8 @@ function adminPage(){
  <small>Le portail s’ouvre dans un nouvel onglet. Si une connexion est demandée, utilise ton compte administrateur.</small></section>
  <section><h2>Mon compte sur cet appareil</h2><div class="tools">${btn('Mes signalements ('+(state.reports||[]).length+')','reports')}${btn('Synchroniser','syncNow')}</div></section>`
 }
-function go(page){
+const navTitles={Bibliothèque:'Cours',Révisions:'Réviser',Statistiques:'Résultats'}
+function go(page,section=''){
  if(!Object.hasOwn(path,page)||page==='Admin'&&!membership.isAdmin())page='Accueil'
  const entry=history.state
  if(away&&entry?.qcAway===away.id&&entry.page!==page)history.replaceState({...entry,page},'')
@@ -196,9 +197,10 @@ function go(page){
  view.removeAttribute('tabindex')
  view.removeAttribute('role')
  view.removeAttribute('aria-labelledby')
- document.body.className='';$('#crumb').textContent='QCMed   /   '+page
- $('nav').innerHTML=Object.keys(path).map(k=>btn(icon(k)+(membership.isAdmin()&&k==='Bibliothèque'?'<span class="libLong">Bibliothèque</span><span class="libShort">Biblio</span>':k),'go',k,k===page?'active':'')).join('')
- view.innerHTML=({Accueil:home,Bibliothèque:library,Révisions:revision,Statistiques:statsPage,Réglages:settings,Admin:adminPage})[page]()
+ document.body.className='';$('#crumb').textContent='QCMed   /   '+(navTitles[page]||page)
+ $('nav').innerHTML=Object.keys(path).map(k=>btn(icon(k)+(navTitles[k]||k),'go',k,k===page?'active':'',k===page?'aria-current="page"':'')).join('')
+ const render={Accueil:home,Bibliothèque:library,Révisions:revision,Statistiques:statsPage,Réglages:settings,Admin:adminPage}
+ view.innerHTML=section==='bilan'?'':page==='Statistiques'&&section==='history'?historyPage():render[page]()
  if(away){
  const r=state.runs.find(x=>x.id===away.id&&!x.end)
  if(r&&isSem(r))view.insertAdjacentHTML('afterbegin',btn('‹ Retour à la séance · '+(r.i+1)+' / '+r.ids.length,'backRun','','returnRun'))
@@ -213,7 +215,17 @@ const meter=n=>`<progress max="100" value="${n}"></progress>`
 const metric=(k,v,sub)=>`<div class="metric"><small>${k}</small><strong>${v}</strong><small>${sub}</small></div>`
 function metrics(s){return `<section class="metrics">${metric('Moyenne',grade(s.grade),'Toutes les tentatives')}${metric('Maîtrise',pc(s.mastery),'Réponses justes')}${metric('Progression',pc(s.progress),s.done+' / '+s.count+' questions')}${metric('À découvrir',s.count-s.done,'Questions inédites')}</section>`}
 const isSem=r=>r.sem===state.sem, current=()=>courses.filter(c=>(c.sem||1)===state.sem)
-function pending(){let a=state.runs.filter(r=>!r.end&&isSem(r));return !a.length?'':`<h2>Reprendre</h2>${a.map(r=>`<div class="row"><div><b>${esc(r.name)}</b><small>${E.summary(r).n} / ${r.ids.length} validées · ${pc(Math.round(100*E.summary(r).n/r.ids.length))} · ${r.exam?'Examen':'Entraînement'}</small></div>${btn('Reprendre','resume',r.id)}</div>`).join('')}`}
+function pending(){
+ const runs=state.runs.filter(r=>!r.end&&isSem(r)&&r.id!==away?.id)
+ if(!runs.length)return ''
+ const resume=r=>{
+  const n=E.summary(r).n
+  return btn(`<div><b>${esc(r.name)}</b><small>${r.exam?'Examen':'Entraînement'} · ${n} / ${r.ids.length} validées · ${pc(Math.round(100*n/r.ids.length))}</small></div><b>Reprendre ›</b>`,'resume',r.id,'row')
+ }
+ const extra=runs.length-1
+ return '<h2>En cours</h2>'+resume(runs[0])+(extra?
+  '<details><summary>'+(extra===1?'Une autre séance en pause':extra+' autres séances en pause')+'</summary>'+runs.slice(1).map(resume).join('')+'</details>':'')
+}
 const subjects=()=>uniq(current().map(c=>c.matiere)).sort()
 function emptyTerm(){
  return '<section><h2>Semestre '+state.sem+'</h2><p>Aucun cours disponible pour le moment. Les séances et les statistiques de chaque semestre restent séparées.</p><div class="tools">'+btn('Passer au semestre '+(3-state.sem),'swapTerm','','primary')+btn('Gestion des données','go','Réglages')+'</div></section>'
@@ -244,10 +256,12 @@ function quickUpdate(m=budget){
 function home(){
  if(!qs.length)return '<h1>Accueil</h1>'+emptyTerm()
  let s=E.stats(qs,seen)
- return `<div class="line"><h1>Mon tableau de bord</h1>${btn('＋ Nouvelle séance','new','','primary',qs.length?'':'disabled')}</div>
- <div class="hero"><div><div class="tag">SEMESTRE ${state.sem}　 /　 ${current().length} COURS</div><h2>${s.done?'Tes révisions en cours':qs.length?'Prêt pour une série ?':'Le semestre 2 arrive bientôt'}</h2><p>${s.count?s.done+' questions réalisées sur '+s.count:'Ajoute un cours JSON depuis les réglages.'}</p>${btn('Séance express　→','quick')}</div>
+ return `${pending()}<h1>Entraînement</h1>
+ <div class="hero training"><div><div class="tag">SEMESTRE ${state.sem}　 /　 ${current().length} COURS</div><h2>${s.done?'Tes révisions en cours':qs.length?'Prêt pour une série ?':'Le semestre 2 arrive bientôt'}</h2><p>${s.count?s.done+' questions réalisées sur '+s.count:'Ajoute un cours JSON depuis les réglages.'}</p></div><div class="launch">${btn('Séance express','quick')}${btn('Personnaliser','new','','','aria-label="Personnaliser mon entraînement"')}</div>
  <svg viewBox="0 0 140 140" class="ring"><circle cx="70" cy="70" r="59" stroke="#ffffff40" stroke-width="10" fill="none"/><circle cx="70" cy="70" r="59" pathLength="100" stroke="white" stroke-linecap="round" stroke-width="10" fill="none" stroke-dasharray="${s.progress} 100" transform="rotate(-90 70 70)"/><text x="70" y="77" text-anchor="middle" fill="white" font-size="24" font-weight="700">${num(s.progress)} %</text></svg></div>
- ${metrics(s)}${pending()}<h2>Mes matières</h2><div class="tiles">${subjects().map((m,i)=>{const a=current().filter(c=>c.matiere===m),t=E.stats(a.flatMap(c=>c.questions),seen);return btn(`<span class="symbol s${i%5}">${esc(m.slice(0,2))}</span><div><b>${esc(m)}</b><small>${a.length} cours · ${t.count} question${t.count===1?'':'s'}</small>${meter(t.progress)}</div>›`,'subject',m,'tile')}).join('')}</div>
+ <h2>Examen</h2>
+ <div class="examLinks">${btn('Annales et examens blancs','papers')}${btn('Examen personnalisé','exam')}</div>
+ <div class="line"><h2>Mes matières</h2>${btn('Tous les cours','go','Bibliothèque','plain')}</div><div class="tiles">${subjects().map((m,i)=>{const a=current().filter(c=>c.matiere===m),t=E.stats(a.flatMap(c=>c.questions),seen);return btn(`<span class="symbol s${i%5}">${esc(m.slice(0,2))}</span><div><b>${esc(m)}</b><small>${a.length} cours · ${t.count} question${t.count===1?'':'s'}</small>${meter(t.progress)}</div>›`,'subject',m,'tile')}).join('')}</div>
  <div class="line"><h2>Derniers cours</h2>${btn('Tout voir','go','Bibliothèque','plain')}</div>${current().filter(c=>!official(c)).sort((a,b)=>(b.custom||0)-(a.custom||0)||+wk(b)-wk(a)).slice(0,3).map(row).join('')}`
 }
 
@@ -258,8 +272,8 @@ function row(c){
 }
 const opts=(a,v)=>a.map(k=>`<option ${String(k)===String(v)?'selected':''} value="${esc(k)}">${esc(k)}</option>`).join('')
 function library(){
- if(!qs.length)return '<h1>Bibliothèque</h1>'+emptyTerm()
- return `<div class="line"><h1>Bibliothèque</h1>${btn(multi?'Annuler':'Sélectionner','multi')}</div>
+ if(!qs.length)return '<h1>Cours</h1>'+emptyTerm()
+ return `<div class="line"><h1>Cours</h1>${btn(multi?'Annuler':'Sélectionner','multi')}</div>
  <div class="tools"><input type="search" id="search"  placeholder="Rechercher un cours, une matière, S38…" value="${esc(search)}" aria-label="Rechercher"><label><input id="deep" type="checkbox" ${deep?'checked':''}> Dans les questions</label></div>
  <div class="tools"><select id="subject" aria-label="Matière"><option value="">Toutes les matières</option>${opts(subjects(),subject)}</select>
  ${btn(weekLabel(),'weeks','','','id="weeksBtn"')}
@@ -326,18 +340,38 @@ function repeatedRow(){
 function passes(q,k,counts){if(k==='repeated')return counts.get(q.id)>=2;return k==='all'||(k==='fresh'?!seen.has(q.id):k==='error'?errors.has(q.id):k==='unsure'?!!seen.get(q.id)?.unsure:state[k].includes(q.id))}
 function hasDoubts(){return qs.some(q=>passes(q,"unsure"))}
 function revision(){
- if(!qs.length)return '<h1>Révisions</h1>'+emptyTerm()
- return `<div class="line"><h1>Mes révisions</h1>${btn("Séance express","quick","","primary")}</div>${pending()}<h2>Séries ciblées</h2>${repeatedRow()}${['error','unsure','fav','later','fresh'].filter(k=>k!=='unsure'||hasDoubts()).map(k=>{const n=qs.filter(q=>passes(q,k)).length;return btn(esc(kinds[k])+'<b>'+n+'　›</b>','target',k,'row',n?'':'disabled')}).join('')}<h2>Examens blancs</h2>${btn('Annales et examens blancs　›','papers')} ${btn('Examen personnalisé','exam')}${state.reports?.length?btn('Mes signalements · '+state.reports.length,'reports','','row'):''}<h2>Historique</h2>${state.runs.filter(r=>r.end&&isSem(r)).map(r=>`<div class="row"><div><b>${esc(r.name)}</b><small>${date(r.end)} · ${grade(E.summary(r).grade)}</small></div>${btn('Détail','result',r.id)}</div>`).join('')||'<p>Aucune séance terminée.</p>'}`
+ if(!qs.length)return '<h1>Réviser</h1>'+emptyTerm()
+ function target(k){
+  const n=qs.filter(q=>passes(q,k)).length
+  return btn(esc(kinds[k])+'<b>'+n+'　›</b>','target',k,'row',n?'':'disabled')
+ }
+ return `<h1>Réviser</h1>
+ <h2>Erreurs et hésitations</h2>
+ <div class="actionList">${target('error')}${repeatedRow()}${hasDoubts()?target('unsure'):''}</div>
+ <h2>Mes listes</h2>
+ <div class="actionList">${target('later')}${target('fav')}</div>
+ <h2>Découvrir</h2>${target('fresh')}
+ ${btn('Historique et corrections　›','resultsTab','history','plain full')}`
+}
+function resultsHeader(tab){
+ return `<h1>Résultats</h1><div class="resultSwitch" role="group" aria-label="Résultats">
+ ${['stats','history'].map((key,i)=>btn(i?'Historique':'Statistiques','resultsTab',key,key===tab?'on':'','aria-pressed="'+(key===tab)+'"')).join('')}</div>`
+}
+function historyPage(){
+ const runs=state.runs.filter(r=>r.end&&isSem(r)).sort((a,b)=>String(b.end).localeCompare(String(a.end)))
+ return resultsHeader('history')+'<h2>Bilans et corrections</h2>'+(
+ runs.map(r=>btn(`<div><b>${esc(r.name)}</b><small>${date(r.end)} · ${r.exam?'Examen':'Entraînement'} · ${E.summary(r).n} / ${r.ids.length} validées</small></div><b>${grade(E.summary(r).grade)}　›</b>`,'result',r.id,'row historyRow')).join('')||
+ '<p>Aucune séance terminée ce semestre.</p>'+btn('Commencer une séance','go','Accueil'))
 }
 function statsPage(){
- if(!qs.length&&!globalStats)return '<div class="line"><h1>Statistiques</h1>'+btn('Tous les semestres','global')+'</div>'+emptyTerm()
+ if(!qs.length&&!globalStats)return resultsHeader('stats')+'<div class="line">'+btn('Tous les semestres','global')+'</div>'+emptyTerm()
  let a=globalStats?courses:current(),s=E.stats(a.flatMap(c=>c.questions),seen)
- return `<div class="line"><h1>Statistiques</h1>${btn(globalStats?'Semestre '+state.sem:'Tous les semestres','global')}</div>${metrics(s)}
+ return `${resultsHeader('stats')}<div class="line"><h2>${globalStats?'Tous les semestres':'Semestre '+state.sem}</h2>${btn(globalStats?'Semestre '+state.sem:'Tous les semestres','global')}</div>${metrics(s)}
  <p>La moyenne inclut tous les essais. La maîtrise mesure la part des réponses entièrement justes. Chaque question compte une seule fois dans la progression.</p><h2>Par matière</h2>
  ${uniq(a.map(c=>c.matiere)).sort().map(m=>{let t=E.stats(a.filter(c=>c.matiere===m).flatMap(c=>c.questions),seen);return `<div class="row"><div><b>${esc(m)}</b><small>${t.done} / ${t.count} réalisées · Maîtrise ${pc(t.mastery)}</small>${meter(t.progress)}</div><b>${grade(t.grade)}</b></div>`}).join('')}
  <h2>Cours à retravailler</h2><small>Classés par maîtrise croissante. Choisis un cours pour le retravailler.</small>${a.map(c=>[c,E.stats(c.questions,seen)]).filter(x=>x[1].done).sort((a,b)=>a[1].mastery-b[1].mastery).map(([c,t])=>btn(`<div>${globalStats?'Semestre '+(c.sem||1)+' · ':''}${esc(label(c))}<small>${t.done} / ${t.count} réalisées · ${grade(t.grade)}</small></div><b>${pc(t.mastery)}　›</b>`,'trainCourse',c.id,'row')).join('')||'<p>Termine une première question pour afficher ton classement.</p>'}`
 }
-function settings(){return `<h1>Réglages</h1>${membership.settings()}<section><h2>Apparence</h2><label class="line">Thème<select id="theme">${[['auto','Automatique'],['light','Clair'],['dark','Sombre']].map(([v,n])=>`<option value="${v}" ${state.theme===v?'selected':''}>${n}</option>`).join('')}</select></label>
+function settings(){return `<h1>Réglages</h1>${membership.settings()}${btn('Mes signalements · '+(state.reports||[]).length+'　›','reports','','row')}<section><h2>Apparence</h2><label class="line">Thème<select id="theme">${[['auto','Automatique'],['light','Clair'],['dark','Sombre']].map(([v,n])=>`<option value="${v}" ${state.theme===v?'selected':''}>${n}</option>`).join('')}</select></label>
  <label class="line">Taille du texte<input type="range" min="14" max="21" value="${state.font}" id="font"></label>
  <label class="line">Couleur principale<select id="color">${[['#095edd','Bleu médical'],['#087465','Émeraude'],['#7241bc','Violet'],['#324560','Ardoise']].map(([v,n])=>`<option value="${v}" ${state.color===v?'selected':''}>${n}</option>`).join('')}</select></label></section>
  <section><h2>Mes données</h2><p>Les résultats de la banque commune sont synchronisés. Les cours privés, documents et séances en cours restent sur cet appareil.</p><div class="tools">${btn('Exporter ma sauvegarde','export','','primary')}${btn('Importer un JSON','import')}</div><small>Cours personnel pour le semestre ${state.sem}, sauvegarde V1 ou QCMed. Les sauvegardes se fusionnent sans écraser tes séances.</small></section>
@@ -608,10 +642,10 @@ function incorrectItems(r,page=0){
  pop('Items à revoir · '+mistakes.length,rows+`<div class="line">${page?btn('Précédents','missPage',r.id,'','data-index="'+(page-1)+'"'):''}${mistakes.length>(page+1)*8?btn('Suivants','missPage',r.id,'','data-index="'+(page+1)+'"'):''}</div>`)
 }
 function result(r){
- go('Révisions');screen='Bilan';let s=E.summary(r),items=Object.keys(r.answers).map(i=>byId.get(r.ids[i]))
+ go('Statistiques','bilan');screen='Bilan';let s=E.summary(r),items=Object.keys(r.answers).map(i=>byId.get(r.ids[i]))
  const breakdown=f=>uniq(items.map(f)).map(k=>{const a=Object.keys(r.answers).filter(i=>f(byId.get(r.ids[i]))===k).map(i=>r.answers[i]);return `<p>${esc(k)} · ${grade(E.summary({answers:a}).grade)} (${a.length})</p>`}).join('')
  let previous=state.runs.find(x=>x.end&&x.end<r.end&&x.sem===r.sem&&x.name===r.name&&x.exam===r.exam)
- view.innerHTML=`<h1>Bilan de séance</h1><div class="hero"><div><div class="tag">${esc(r.name)}</div><h2>${grade(s.grade)} · ${pc(Math.round(s.grade*5))}</h2><p>${num(s.grade*s.n/20)} points sur ${s.n} · ${r.ids.length-s.n} non évaluées</p></div></div>
+ view.innerHTML=`${btn('‹ Historique','resultsTab','history','plain')}<h1>Bilan de séance</h1><div class="hero"><div><div class="tag">${esc(r.name)}</div><h2>${grade(s.grade)} · ${pc(Math.round(s.grade*5))}</h2><p>${num(s.grade*s.n/20)} points sur ${s.n} · ${r.ids.length-s.n} non évaluées</p></div></div>
  ${state.attempts.some(a=>a.neutral&&a.id.startsWith(r.id+':'))?'<p>Note historique. Certaines réponses ont été neutralisées dans les statistiques après correction.</p>':''}<section><b>${s.good} justes　 ${s.partial} partielles　 ${s.bad} fausses</b><details><summary>Voir le détail des résultats</summary>${previous?'Séance précédente · '+grade(E.summary(previous).grade):''}<h3>Matières</h3>${breakdown(q=>q.matiere)}<h3>Cours</h3>${breakdown(q=>q.cours)}</details>
  ${btn('Consulter la correction','review',r.id,'primary full')}${s.n>s.good?btn('Cartes vrai / faux · Mes erreurs','cards',r.id,'full')+btn('Voir uniquement les items ratés','missPage',r.id,'full'):''}${s.n<r.ids.length?btn('Faire les questions non évaluées ('+(r.ids.length-s.n)+')','skipped',r.id,'full'):''}${Object.values(r.answers).some(a=>a.unsure)?btn('Rejouer mes hésitations','retryDoubts',r.id,'full'):''}</section><div class="tools">${btn('Nouvelle série','again',r.id)}${btn('Refaire mes erreurs','redoErrors',r.id,'',s.n===s.good?'disabled':'')}${btn('Refaire la série','repeat',r.id)}</div>`
 }
@@ -778,6 +812,10 @@ document.addEventListener('click',e=>{
  case 'close':modal.close();break
  case 'skip':state.intro=true;save();modal.close();break
  case 'welcome':welcome(+v);break
+ case 'resultsTab':
+ go('Statistiques',v)
+ if(e.detail===0)$('#view .resultSwitch .on')?.focus({preventScroll:true})
+ break
  case 'go':
  if(session&&!review){visit(v);break}
  if(!session&&away&&v===away.tab){returnRun();break}
