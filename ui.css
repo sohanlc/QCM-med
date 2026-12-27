@@ -233,3 +233,12 @@ html:has(body.running),body.running{overflow:hidden;overscroll-behavior:none}
  .launch,.examLinks{flex-direction:column}
  #view>.training{gap:10px}
 }
+
+#selectionList fieldset{margin:12px 0;padding:0;border:0}
+#selectionList legend{font-weight:700}
+#selectionList label{cursor:pointer;scroll-margin-bottom:6rem}
+#selectionList input{flex-shrink:0}
+#selectionList span{flex:1}
+#selectionList label:has(:checked){background:var(--soft);border-color:var(--link)}
+.selectionActions{display:flex;gap:8px;position:sticky;bottom:0;padding:10px 0;background:var(--paper);border-top:1px solid var(--edge)}
+.selectionActions .primary{flex:1}

@@ -302,7 +302,28 @@ function list(){
  (!a.length||subject||wantedWeeks.size||word||deep?btn('Réinitialiser les filtres','resetList','','plain'):'')+
  (a.length?a.map(c=>row(c)+(deep&&word?btn('Voir les résultats du cours','indexMore',c.id,'plain'):'')).join(''):'<p>Aucun cours ne correspond aux filtres.</p>')
  const hidden=multi?selected.size-a.filter(c=>selected.has(c.id)).length:0
- $('#choose').innerHTML=multi&&selected.size?`<div class="dock">${btn('Commencer · '+selected.size+' cours'+(hidden?' · '+hidden+' hors filtre':''),'chosen','','primary')}</div>`:''
+ $('#choose').innerHTML=multi&&selected.size?`<div class="dock">${btn('Modifier','editSelection','','','aria-label="Modifier la sélection" aria-haspopup="dialog"')}${btn('Commencer · '+selected.size+' cours'+(hidden?' · '+hidden+' hors filtre':''),'chosen','','primary')}</div>`:''
+}
+function editSelection(){
+ const visible=new Set(filtered().map(c=>c.id))
+ const chosen=current().filter(c=>selected.has(c.id))
+ const group=(title,rows)=>rows.length?`<fieldset><legend>${title} · ${rows.length}</legend>${rows.map(c=>
+  `<label class="row"><input type="checkbox" checked value="${esc(c.id)}"><span>${esc(label(c))}<small>${esc(c.matiere)}</small></span></label>`
+ ).join('')}</fieldset>`:''
+ pop('Modifier la sélection',`<p>Décoche les cours à retirer de la séance.</p>
+ <div id="selectionList">${group('Hors filtre',chosen.filter(c=>!visible.has(c.id)))}${group('Dans la liste',chosen.filter(c=>visible.has(c.id)))}</div>
+ <div class="selectionActions">${btn('Annuler','close')}${btn('Appliquer · '+chosen.length+' cours','applySelection','','primary')}</div>`)
+}
+function applySelection(keyboard){
+ const box=$('#selectionList')
+ if(!box||!multi||screen!=='Bibliothèque')return
+ for(const input of box.querySelectorAll('input:not(:checked)'))selected.delete(input.value)
+ modal.close()
+ list()
+ if(keyboard){
+ const target=selected.size?$('#choose [data-a="editSelection"]'):$('#view [data-a="multi"]')
+ target?.focus()
+ }
 }
 function showMatches(id){
  const c=current().find(c=>c.id===id)
@@ -858,6 +879,8 @@ document.addEventListener('click',e=>{
  configure(courses.filter(c=>c.id===v))
  }
  break
+ case 'editSelection':editSelection();break
+ case 'applySelection':applySelection(e.detail===0);break
  case 'chosen':configure(current().filter(c=>selected.has(c.id)));cfg.fromSelection=true;break
  case 'one':configure([owner.get(v)],'all',false,false,new Set([v]));break
  case 'swapTerm':switchTerm(3-state.sem);break
@@ -953,6 +976,11 @@ document.addEventListener('input',e=>{
 })
 document.addEventListener('change',e=>{
  let {id,value,checked}=e.target
+ if(e.target.closest('#selectionList')){
+ const count=document.querySelectorAll('#selectionList input:checked').length
+ $('#panel [data-a="applySelection"]').textContent=count?'Appliquer · '+count+' cours':'Tout retirer'
+ return
+ }
  if(id==='quickSubject'||id==='quickAnn')quickUpdate()
  if(id==='term')switchTerm(+value)
  if(['color','font','theme'].includes(id)){state[id]=id==='font'?+value:value;apply();save()}
