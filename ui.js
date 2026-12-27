@@ -192,6 +192,7 @@ const navTitles={Bibliothèque:'Cours',Révisions:'Réviser',Statistiques:'Résu
 function go(page,section=''){
  const top=page==='Bibliothèque'&&section==='restore'&&screen!=='Bibliothèque'?libraryTop:0
  if(page==='Bibliothèque')libraryTop=0
+ multi=page==='Bibliothèque'&&(multi||selected.size>0)
  if(!Object.hasOwn(path,page)||page==='Admin'&&!membership.isAdmin())page='Accueil'
  const entry=history.state
  if(away&&entry?.qcAway===away.id&&entry.page!==page)history.replaceState({...entry,page},'')
@@ -272,7 +273,7 @@ function home(){
 
 function row(c){
  const s=E.stats(c.questions,seen),on=selected.has(c.id)
- return btn(`${multi?' <span class="box">'+(on?'✓':'')+'</span>':''}<div><b>${esc(label(c))} ${state.newIds?.includes(c.id)?'<span class="pill">Nouveau</span>':''}</b><small>${esc(c.matiere)} · ${s.count} question${s.count===1?'':'s'} · ${grade(s.grade)} · Maîtrise ${pc(s.mastery)}</small></div><div class="done">${pc(s.progress)}${meter(s.progress)}</div>${multi?'':'›'}`,'course',c.id,'row course '+(on&&multi?'on':''))
+ return btn(`${multi?' <span class="box" aria-hidden="true">'+(on?'✓':'')+'</span>':''}<div><b>${esc(label(c))} ${state.newIds?.includes(c.id)?'<span class="pill">Nouveau</span>':''}</b><small>${esc(c.matiere)} · ${s.count} question${s.count===1?'':'s'} · ${grade(s.grade)} · Maîtrise ${pc(s.mastery)}</small></div><div class="done">${pc(s.progress)}${meter(s.progress)}</div>${multi?'':'›'}`,'course',c.id,'row course '+(on&&multi?'on':''),multi?'aria-pressed="'+on+'"':'')
 }
 const opts=(a,v)=>a.map(k=>`<option ${String(k)===String(v)?'selected':''} value="${esc(k)}">${esc(k)}</option>`).join('')
 function library(){
@@ -300,7 +301,8 @@ function list(){
  $('#rows').innerHTML=`<small>${a.length} cours · ${a.reduce((n,c)=>n+c.questions.length,0)} questions</small>`+
  (!a.length||subject||wantedWeeks.size||word||deep?btn('Réinitialiser les filtres','resetList','','plain'):'')+
  (a.length?a.map(c=>row(c)+(deep&&word?btn('Voir les résultats du cours','indexMore',c.id,'plain'):'')).join(''):'<p>Aucun cours ne correspond aux filtres.</p>')
- $('#choose').innerHTML=multi&&selected.size?`<div class="dock">${btn('Commencer · '+selected.size+' cours','chosen','','primary')}</div>`:''
+ const hidden=multi?selected.size-a.filter(c=>selected.has(c.id)).length:0
+ $('#choose').innerHTML=multi&&selected.size?`<div class="dock">${btn('Commencer · '+selected.size+' cours'+(hidden?' · '+hidden+' hors filtre':''),'chosen','','primary')}</div>`:''
 }
 function showMatches(id){
  const c=current().find(c=>c.id===id)
@@ -837,18 +839,26 @@ document.addEventListener('click',e=>{
  if(session&&!review){visit(v);break}
  if(!session&&away&&v===away.tab){returnRun();break}
  if(screen==='Bibliothèque')libraryTop=Math.max(0,window.scrollY)
- multi=false;selected.clear()
  if(v!=='Bibliothèque')go(v)
  else if(b.closest('nav'))go(v,'restore')
  else{wantedWeeks.clear();subject=week=search='';deep=false;go(v)}
  break
- case 'subject':selected.clear();deep=false;subject=v;wantedWeeks.clear();search=week='';multi=false;go('Bibliothèque');break
+ case 'subject':deep=false;subject=v;wantedWeeks.clear();search=week='';multi=false;go('Bibliothèque');break
  case 'sync':syncNow();break
  case 'reload':location.reload();break
  case 'multi':{const y=scrollY;multi=!multi;selected.clear();go(screen);window.scrollTo(0,y);break}
  case 'all':filtered().forEach(c=>selected.add(c.id));list();break
- case 'course':if(!multi&&state.newIds?.includes(v)){state.newIds=state.newIds.filter(x=>x!==v);save()}if(multi&&screen==='Bibliothèque'){selected.has(v)?selected.delete(v):selected.add(v);list()}else configure(courses.filter(c=>c.id===v));break
- case 'chosen':configure(current().filter(c=>selected.has(c.id)));break
+ case 'course':
+ if(multi&&screen==='Bibliothèque'){
+ selected.has(v)?selected.delete(v):selected.add(v)
+ list()
+ if(e.detail===0)Array.from(view.querySelectorAll('.course')).find(el=>el.dataset.v===v)?.focus({preventScroll:true})
+ }else{
+ if(state.newIds?.includes(v)){state.newIds=state.newIds.filter(x=>x!==v);save()}
+ configure(courses.filter(c=>c.id===v))
+ }
+ break
+ case 'chosen':configure(current().filter(c=>selected.has(c.id)));cfg.fromSelection=true;break
  case 'one':configure([owner.get(v)],'all',false,false,new Set([v]));break
  case 'swapTerm':switchTerm(3-state.sem);break
  case 'trainCourse':{const c=courses.find(x=>x.id===v);if((c.sem||1)!==state.sem)switchTerm(c.sem||1);configure([c]);break}
@@ -878,6 +888,7 @@ document.addEventListener('click',e=>{
  case 'start':{
  if(cfg.exam&&!$('#mins').reportValidity())break
  const items=cfg.paper?cfg.groups.flat():cfg.repeated?priorityReview(cfg.groups,+$('#count').value,cfg.repeated,seen):E.select(cfg.groups,+$('#count').value,seen)
+ if(items.length&&cfg.fromSelection){multi=false;selected.clear()}
  start(items,cfg.exam,cfg.exam?Math.min(600,Math.max(0,+$('#mins').value)):0,cfg.paper);break}
  case 'focus':focusMode=!focusMode;document.body.classList.toggle('focus',focusMode);b.textContent=focusMode?'Afficher le menu':'Concentration';break
  case 'answer':pick(b,v);break
@@ -933,7 +944,7 @@ function pause(page){
  const left=remaining()
  // Keep an expired deadline until the alert can be shown on return.
  if(left>0||!session.left){session.left=left;session.anchor=null}
- save();multi=false;selected.clear();go(page)
+ save();multi=false;go(page)
 }
 document.addEventListener('input',e=>{
  let {id,value,checked}=e.target
