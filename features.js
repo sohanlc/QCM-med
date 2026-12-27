@@ -31,10 +31,22 @@ function reportPanel(id){
  const order=reportOrder(q)
  const report=state.reports?.find(x=>x.id===id)
  pop('Signaler une erreur',`<p>${esc(byId.get(id).enonce)}</p><label>Problème<select id="issueType">${opts(['Correction','Formulation','Image','Source','QRU ou QCM','Autre'],report?.type)}</select></label>
- <label>Élément concerné<select id="issueItem"><option value="">Question entière</option>${order.map((key,i)=>`<option value="${esc(key)}" ${report?.item===key?'selected':''}>${'ABCDE'[i]} · ${esc(q.propositions.find(p=>p.id===key).texte)}</option>`).join('')}</select></label>
+ <label>Élément concerné<select id="issueItem" aria-describedby="issuePreview"><option value="">Question entière</option>${order.map((key,i)=>`<option value="${esc(key)}" ${report?.item===key?'selected':''}>${'ABCDE'[i]} · ${esc(q.propositions.find(p=>p.id===key).texte)}</option>`).join('')}</select></label>
+ <div id="issuePreview" role="status" aria-atomic="true"></div>
  <label>Précision facultative<textarea maxlength="800" rows="4" id="issueNote" placeholder="Indique le passage à vérifier.">${esc(report?.note)}</textarea></label>
+ ${report?'<small>Enregistrer remplacera le signalement de cette question sur cet appareil.</small>':''}
  <small>Ce signalement sera transmis à l’administrateur QCMed lors de la synchronisation. N’inclus aucune donnée personnelle ou médicale.</small>
  ${btn('Enregistrer et transmettre','saveIssue',id,'primary full')}${report?btn('Retirer de cet appareil','resolve',id,'full'):''}`)
+ const select=$('#issueItem'),preview=$('#issuePreview')
+ function previewItem(){
+  const item=q.propositions.find(p=>p.id===select.value)
+  if(!item){preview.textContent='';return}
+  const letter='ABCDE'[order.indexOf(item.id)]
+  const label=letter===item.id?'Proposition '+letter:'Proposition '+letter+' affichée · lettre d’origine '+item.id
+  preview.innerHTML='<section><b>'+esc(label)+'</b><p>'+esc(item.texte)+'</p></section>'
+ }
+ select.addEventListener('change',previewItem)
+ previewItem()
 }
 function showReports(){
  const a=state.reports||[]
@@ -86,7 +98,10 @@ function specialAction(a,v){
  if(a==='saveIssue')items.unshift({id:v,revision:bankManifest.revision,item:$('#issueItem').value,note:$('#issueNote').value.trim(),type:$('#issueType').value,at:C.now()})
  state.reports=items;save();modal.close()
  if(screen==='Révisions')go(screen)
- else if(session){const y=view.scrollTop;drawAnswers();view.scrollTop=y}
+ else if(session?.ids[session.i]===v){
+  const button=$('#explain [data-a="report"]')
+  if(button)button.textContent=a==='resolve'?'Signaler une erreur':'Signalement enregistré'
+ }
  toast(a==='resolve'?'Retiré de cet appareil':'Signalement enregistré · Envoi à la synchronisation');break}
  case 'reports':showReports();break
  case 'exportIssues':fileJSON('QCMed-signalements',(state.reports||[]).map(x=>({...x,source:byId.get(x.id)?.source,enonce:byId.get(x.id)?.enonce})));break
