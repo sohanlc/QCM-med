@@ -130,4 +130,4 @@ html:has(body.running),body.running{overflow:hidden;overscroll-behavior:none}
 .running #bar .correctionJump small{display:block;color:var(--link)}
 .running #options{scroll-margin-block-start:12px}
 
-.itemFold .choice.right.omitted{border:2px solid #d8303e}
+.itemFold .choice.right.omitted{border:4px solid #d10b24;box-shadow:0 0 0 3px rgba(209,11,36,.18)}
