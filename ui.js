@@ -123,10 +123,11 @@ function restorePosition(r){
  restoreScroll(r,pos[1],pos[2])
 }
 function restoreScroll(r,index,top){
- const stem=$('#questionStem')
  view.scrollTop=top
- const restoredTop=view.scrollTop
- if(restoredTop===top)return
+ if(view.scrollTop!==top)afterQuestionImages(r,index,()=>{view.scrollTop=top})
+}
+function afterQuestionImages(r,index,adjust){
+ const stem=$('#questionStem'),restoredTop=view.scrollTop
  const images=[...view.querySelectorAll('img')].filter(image=>!image.complete)
  if(!images.length)return
  let pointerUsed=false
@@ -136,7 +137,7 @@ function restoreScroll(r,index,top){
   view.removeEventListener('pointerdown',onPointer)
   // Late images can make the saved offset reachable. Keep any newer position.
   if(!pointerUsed&&session===r&&r.i===index&&$('#questionStem')===stem&&view.scrollTop===restoredTop){
-   view.scrollTop=top
+   adjust()
   }
  })
 }
@@ -585,10 +586,13 @@ function drawAnswers(){
  const p=q.propositions.find(p=>p.id===id),checked=chosen.includes(id),truth=q.reponsesCorrectes.includes(id)
  const cls=show?truth?checked?'right':'right omitted':checked?'wrong':'':checked?'on':''
  const feedback=show&&a?answerFeedback(truth,checked):''
- const content=`<span class="box">${checked?'✓':''}</span><div class="itemBody"><b>${letter(id)}.</b> ${esc(p.texte)}`
+ const target=review&&r.missOrigin?.index===String(i)&&r.missOrigin.letter===letter(id)
+ const marker=target?`<div class="tools"><span class="pill">Item à revoir</span>${btn('↑ Énoncé','missStem','','plain','aria-label="Revenir à l’énoncé"')}</div>`:''
+ const content=`<span class="box">${checked?'✓':''}</span><div class="itemBody">${marker}<b>${letter(id)}.</b> ${esc(p.texte)}`
  if(!show)return btn(content+'</div>','answer',id,'choice '+cls,'aria-pressed="'+checked+'"')
  const toggle=!owner.get(q.id)?.custom&&Tutor.detail(q,p)?btn('<span class="toggleWhy">Correction détaillée</span>','tutor',id,'detailToggle','aria-expanded="false" aria-controls="why-'+letter(id)+'"'):''
- return `<div class="itemFold"><div class="choice ${cls}">${content}<span class="whyItem">${truth?'Vrai':'Faux'}${feedback?' · '+feedback:''}${Tutor.reason(p)?' · '+esc(Tutor.reason(p)):''}</span><div class="itemActions">${toggle}${chatButton(id,'Expliquer l’item '+letter(id)+' dans ChatGPT')}</div></div></div>${toggle?`<div id="why-${letter(id)}" class="tutor" aria-live="polite" hidden></div>`:''}</div>`
+ const attrs=target?' id="missTarget" tabindex="-1" role="group" aria-label="Proposition '+letter(id)+' à revoir"':''
+ return `<div class="itemFold"><div class="choice ${cls}"${attrs}>${content}<span class="whyItem">${truth?'Vrai':'Faux'}${feedback?' · '+feedback:''}${Tutor.reason(p)?' · '+esc(Tutor.reason(p)):''}</span><div class="itemActions">${toggle}${chatButton(id,'Expliquer l’item '+letter(id)+' dans ChatGPT')}</div></div></div>${toggle?`<div id="why-${letter(id)}" class="tutor" aria-live="polite" hidden></div>`:''}</div>`
  }).join('')
  if(show&&a?.unsure)$('#options').insertAdjacentHTML('beforeend','<small>Hésitation signalée pour cette réponse</small>')
  $('#explain').innerHTML=show?`<section><b id="questionPoints" class="pts p${a?.points===1?1:a?.points?2:0}">${a?num(a.points)+' / 1':'Non validée'}</b><p>${esc(q.source)}</p><details class="wholeKey"><summary>Correction détaillée de la question</summary>${correctionReview(q,order,chosen,!!a)}<details><summary>Corrigé d’origine</summary>${order.join('')!==q.propositions.map(p=>p.id).join('')?'<small>Lettre du corrigé → lettre affichée<br>'+q.propositions.map(p=>p.id+' → '+letter(p.id)).join(' · ')+'</small>':''}<p>${esc(q.correction)}</p></details></details>${issueButtons(q)}</section>`:''
@@ -739,7 +743,17 @@ function inspectMiss(r,button,keyboard){
  const {index,page,letter}=button.dataset
  const missOrigin={index,page:+page,letter,top:modal.scrollTop}
  openRun({...r,i:+index,missOrigin},true)
- if(keyboard)view.focus({preventScroll:true})
+ const target=$('#missTarget')
+ if(keyboard)(target||view).focus({preventScroll:true})
+ if(!target)return
+ const reveal=()=>{
+ const box=view.getBoundingClientRect(),rect=target.getBoundingClientRect()
+ if(rect.top<box.top||rect.bottom>box.bottom){
+ view.scrollTop+=rect.top-box.top-Math.min(60,box.height*0.12)
+ }
+ }
+ reveal()
+ afterQuestionImages(session,session.i,reveal)
 }
 function backToMisses(){
  const origin=session?.missOrigin
@@ -1030,6 +1044,10 @@ document.addEventListener('click',e=>{
   break}
  case 'missPage':incorrectItems(run(),Number(b.dataset.index||0));break
  case 'inspect':inspectMiss(run(),b,e.detail===0);break
+ case 'missStem':
+ view.scrollTop=0
+ if(e.detail===0)view.focus({preventScroll:true})
+ break
  case 'backToMisses':backToMisses();break
  case 'retryDoubts':{let r=run();start(r.ids.filter((id,i)=>r.answers[i]?.unsure).map(id=>byId.get(id)));break}
  case 'new':configure();break
