@@ -544,7 +544,7 @@ function question(){
  <div><span class="pill">${unique(q)?'QRU · Une seule réponse':'QCM · Une ou plusieurs réponses'}</span> <small class="inline">${esc(q.difficulte)} ${official(c)?' · Annale '+esc(c.nom.match(/\d{4}/)?.[0]||''):''}</small>
  
  ${review&&state.changes?.some(x=>x.id===q.id&&x.before.stem&&x.at>r.end)?'<p>Question révisée depuis cette séance. La note d’origine est conservée. Consulte l’historique sous la correction.</p>':''}
- <h2 class="stem" id="questionStem">${esc(q.enonce)}</h2><div id="wholeChat"></div><div id="options" tabindex="-1" role="group" aria-label="Propositions"></div><div id="explain"></div>${reviewLinks(r)}</div></div>
+ <h2 class="stem" id="questionStem">${esc(q.enonce)}</h2><div id="wholeChat"></div><div id="options" tabindex="-1" role="group" aria-label="Propositions"></div><div id="explain"></div>${review&&r.missOrigin?btn('‹ Retour aux items à revoir','backToMisses',r.id,'full','aria-haspopup="dialog"'):''}${reviewLinks(r)}</div></div>
  <div class="dock" id="bar" role="group" aria-label="Actions de la séance"></div>`
  document.querySelector('main > #bar')?.remove()
  $('main').append(view.querySelector('#bar'))
@@ -729,10 +729,29 @@ function incorrectItems(r,page=0){
   for(const id of E.misses(q,r.orders[i],a))mistakes.push({q,i,id,a})
  }
  const rows=mistakes.slice(page*8,page*8+8).map(({q,i,id,a})=>{
+  const letter='ABCDE'[r.orders[i].indexOf(id)]
   const p=q.propositions.find(p=>p.id===id)
-  return `<section><small>Question ${+i+1} · ${esc(q.enonce)}</small><p><b>${'ABCDE'[r.orders[i].indexOf(id)]}. ${esc(p.texte)}</b></p><p>${a.selected.includes(id)?'Faux · Coché à tort':'Vrai · Oublié'} — ${esc(Tutor.reason(p))}</p>${btn('Voir la question','inspect',r.id,'plain','data-index="'+i+'"')}</section>`
+  return `<section><small>Question ${+i+1} · ${esc(q.enonce)}</small><p><b>${letter}. ${esc(p.texte)}</b></p><p>${a.selected.includes(id)?'Faux · Coché à tort':'Vrai · Oublié'} — ${esc(Tutor.reason(p))}</p>${btn('Voir la question','inspect',r.id,'plain','data-index="'+i+'" data-page="'+page+'" data-letter="'+letter+'" aria-label="Voir la question '+(+i+1)+', proposition '+letter+'"')}</section>`
  }).join('')
  pop('Items à revoir · '+mistakes.length,rows+`<div class="line">${page?btn('Précédents','missPage',r.id,'','data-index="'+(page-1)+'"'):''}${mistakes.length>(page+1)*8?btn('Suivants','missPage',r.id,'','data-index="'+(page+1)+'"'):''}</div>`)
+}
+function inspectMiss(r,button,keyboard){
+ const {index,page,letter}=button.dataset
+ const missOrigin={index,page:+page,letter,top:modal.scrollTop}
+ openRun({...r,i:+index,missOrigin},true)
+ if(keyboard)view.focus({preventScroll:true})
+}
+function backToMisses(){
+ const origin=session?.missOrigin
+ if(!review||!origin)return
+ incorrectItems(session,origin.page)
+ modal.scrollTop=origin.top
+ const button=Array.from(modal.querySelectorAll('[data-a="inspect"]')).find(el=>
+  el.dataset.index===origin.index&&el.dataset.letter===origin.letter)
+ if(!button)return
+ button.focus({preventScroll:true})
+ const bounds=modal.getBoundingClientRect(),rect=button.getBoundingClientRect()
+ if(rect.top<bounds.top||rect.bottom>bounds.bottom)button.scrollIntoView({block:'center'})
 }
 // The read-only session shares its question list with the completed run.
 const reviewMarks=new WeakMap()
@@ -931,7 +950,7 @@ modal.addEventListener('click',e=>{
 })
 document.addEventListener('click',e=>{
  if(modal.open||modal.contains(e.target))return
- if(review&&e.target.closest('[data-a="result"],[data-a="next"],[data-a="go"]'))return
+ if(review&&e.target.closest('[data-a="result"],[data-a="backToMisses"],[data-a="next"],[data-a="go"]'))return
  if(!e.target.closest('.itemFold'))Tutor.close()
  const key=$('.wholeKey[open]')
  if(key&&!key.contains(e.target))key.open=false
@@ -1010,7 +1029,8 @@ document.addEventListener('click',e=>{
   if(r?.end)start(r.ids.filter((id,i)=>!r.answers[i]).map(id=>byId.get(id)).filter(Boolean))
   break}
  case 'missPage':incorrectItems(run(),Number(b.dataset.index||0));break
- case 'inspect':openRun({...run(),i:+b.dataset.index},true);break
+ case 'inspect':inspectMiss(run(),b,e.detail===0);break
+ case 'backToMisses':backToMisses();break
  case 'retryDoubts':{let r=run();start(r.ids.filter((id,i)=>r.answers[i]?.unsure).map(id=>byId.get(id)));break}
  case 'new':configure();break
  case 'exam':configure(current(),'all',true);break
