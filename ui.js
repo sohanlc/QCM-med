@@ -951,7 +951,7 @@ $('#file').onchange=e=>{ingest(e.target.files[0]);e.target.value=''}
 // Compare against the form as opened, including an existing local report.
 function reportChanged(){
  const note=$('#issueNote')
- if(!note)return false
+ if(!note||note.disabled)return false
  if(note.value!==note.defaultValue)return true
  return [$('#issueType'),$('#issueItem')].some(select=>{
   const initial=Array.from(select.options).find(option=>option.defaultSelected)||select.options[0]

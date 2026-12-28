@@ -35,8 +35,9 @@ function reportPanel(id){
  <div id="issuePreview" role="status" aria-atomic="true"></div>
  <label>Précision facultative<textarea maxlength="800" rows="4" id="issueNote" placeholder="Indique le passage à vérifier.">${esc(report?.note)}</textarea></label>
  ${report?'<small>Enregistrer remplacera le signalement de cette question sur cet appareil.</small>':''}
- <small>Ce signalement sera transmis à l’administrateur QCMed lors de la synchronisation. N’inclus aucune donnée personnelle ou médicale.</small>
- ${btn('Enregistrer et transmettre','saveIssue',id,'primary full')}${report?btn('Retirer de cet appareil','resolve',id,'full'):''}`)
+ <small>Après enregistrement sur cet appareil, QCMed tentera de transmettre le signalement à l’administrateur lors de la synchronisation. N’inclus aucune donnée personnelle ou médicale.</small>
+ <small id="issueStatus" role="status"></small>
+ ${btn('Enregistrer le signalement','saveIssue',id,'primary full')}${report?btn('Retirer de cet appareil','resolve',id,'full'):''}`)
  const select=$('#issueItem'),preview=$('#issuePreview')
  function previewItem(){
   const item=q.propositions.find(p=>p.id===select.value)
@@ -50,7 +51,7 @@ function reportPanel(id){
 }
 function showReports(){
  const a=state.reports||[]
- pop('Mes signalements',a.length?btn('Exporter les signalements','exportIssues','','full')+a.map(x=>btn(`<div><b>${esc(x.type)}${x.item?' · '+esc(byId.get(x.id)?.propositions.find(p=>p.id===x.item)?.texte):''} · ${esc(byId.get(x.id)?.cours)}</b><small>${esc(byId.get(x.id)?.enonce)}<br>${esc(x.note)}</small></div>›`,'report',x.id,'row')).join(''):'Aucun signalement en attente.')
+ pop('Mes signalements',a.length?btn('Exporter les signalements','exportIssues','','full')+a.map(x=>btn(`<div><b>${esc(x.type)}${x.item?' · '+esc(byId.get(x.id)?.propositions.find(p=>p.id===x.item)?.texte):''} · ${esc(byId.get(x.id)?.cours)}</b><small>${esc(byId.get(x.id)?.enonce)}<br>${esc(x.note)}</small></div>›`,'report',x.id,'row')).join(''):'Aucun signalement enregistré sur cet appareil.')
 }
 function fileJSON(name,data){
  const el=document.createElement('a')
@@ -94,15 +95,32 @@ function specialAction(a,v){
  case 'signOut':membership.logout();break
  case 'report':reportPanel(v);break
  case 'resolve':case 'saveIssue':{
+ const note=$('#issueNote')
+ if(!note||note.disabled)break
+ const remove=a==='resolve'
  const items=(state.reports||[]).filter(x=>x.id!==v)
- if(a==='saveIssue')items.unshift({id:v,revision:bankManifest.revision,item:$('#issueItem').value,note:$('#issueNote').value.trim(),type:$('#issueType').value,at:C.now()})
- state.reports=items;save();modal.close()
- if(screen==='Révisions')go(screen)
- else if(session?.ids[session.i]===v){
-  const button=$('#explain [data-a="report"]')
-  if(button)button.textContent=a==='resolve'?'Signaler une erreur':'Signalement enregistré'
+ if(!remove)items.unshift({id:v,revision:bankManifest.revision,item:$('#issueItem').value,note:note.value.trim(),type:$('#issueType').value,at:C.now()})
+ $('#issueExit')?.remove()
+ for(const field of [note,$('#issueItem'),$('#issueType'),$('#panel [data-a="saveIssue"]'),$('#panel [data-a="resolve"]')]){
+  if(field)field.disabled=true
  }
- toast(a==='resolve'?'Retiré de cet appareil':'Signalement enregistré · Envoi à la synchronisation');break}
+ $('#issueStatus').textContent=remove?'Retrait en cours…':'Enregistrement sur cet appareil…'
+ state.reports=items
+ save().then(ok=>{
+  // A storage error can replace this form with the recovery dialog.
+  if(!ok||blocked||state.reports!==items)return
+  if(modal.open&&$('#issueNote')!==note)return
+  if(modal.open)modal.close()
+  if(screen==='Révisions')go(screen)
+  else if(session?.ids[session.i]===v){
+   const button=$('#explain [data-a="report"]')
+   if(button)button.textContent=remove?'Signaler une erreur':'Signalement enregistré'
+  }
+  toast(remove?'Retiré de cet appareil':navigator.onLine===false?
+   'Enregistré sur cet appareil · Hors connexion, envoi en attente':
+   'Enregistré sur cet appareil · Envoi à la synchronisation')
+ })
+ break}
  case 'reports':showReports();break
  case 'exportIssues':fileJSON('QCMed-signalements',(state.reports||[]).map(x=>({...x,source:byId.get(x.id)?.source,enonce:byId.get(x.id)?.enonce})));break
  case 'changes':historyPanel(v);break
