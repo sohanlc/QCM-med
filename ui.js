@@ -417,8 +417,8 @@ function configure(cs=current(),kind='all',exam=false,paper=false,only=null){
  <small>Combiner avec la sélection principale</small><div class="combine">${['fav','later','error'].map(k=>`<label><input class="refine" type="checkbox" value="${k}"> ${kinds[k]}</label>`).join('')}</div><label>Difficulté<select id="level"><option value="">Toutes</option>${opts(C.DIFFICULTIES)}</select></label>
  ${!ann&&cs.some(official)?'<label><input type="checkbox" id="onlyann"> Annales uniquement</label>':''}</details>`}
  <label id="time">Durée en minutes · 0 pour désactiver<input type="number" min="0" max="600" value="0" id="mins"></label>
- <div id="size"><strong id="quantity"></strong><div class="rangeRow">${btn('−','rangeStep',-1,'','aria-label="Une question de moins"')}<input type="range" min="1" value="20" id="count" aria-label="Nombre de questions">${btn('+','rangeStep',1,'','aria-label="Une question de plus"')}</div></div>
- <small id="pool"></small>${btn('Démarrer','start','','primary full','id="start"')}</div>`)
+ <div id="size"><strong id="quantity"></strong><div class="rangeRow">${btn('−','rangeStep',-1,'','aria-label="Une question de moins"')}<input type="range" min="1" value="20" id="count" aria-label="Nombre de questions" aria-describedby="pool">${btn('+','rangeStep',1,'','aria-label="Une question de plus"')}</div></div>
+ <small id="pool" role="status"></small>${btn('Démarrer','start','','primary full','id="start"')}</div>`)
  update(true)
 }
 function update(reset){
@@ -432,10 +432,29 @@ function update(reset){
  .map(c=>c.questions.filter(q=>(!cfg.only||cfg.only.has(q.id))&&passes(q,k,cfg.repeated)&&refine.every(k=>passes(q,k))&&(!level||q.difficulte===level)))
  cfg.groups=groups
  let n=groups.reduce((s,g)=>s+g.length,0)
- $('#count').max=Math.max(1,n);if(reset)$('#count').value=Math.min(n,20)
- $('#quantity').textContent=(n?$('#count').value:0)+' question(s)'
- $('#pool').textContent=n+(n===1?' disponible':' disponibles')+(exclude?' · Cours hors examen exclus':'')+(cfg.paper?' · Ordre du sujet conservé':cfg.repeated?' · Erreurs les plus fréquentes en premier':k==='all'?' · Inédites en priorité':' · Répartition équilibrée')
+ if(reset)cfg.requested=Math.min(n||20,20)
+ cfg.available=n
+ const count=$('#count')
+ count.max=Math.max(1,n)
+ count.value=Math.min(cfg.requested,n)
+ count.disabled=n<2
+ renderQuantity()
+ const info=exclude?' · Cours hors examen exclus':''
+ $('#pool').textContent=!n?'Aucune question disponible. Modifie les filtres ou la sélection.'+info:
+  n+(n===1?' disponible':' disponibles')+info+(cfg.paper?' · Ordre du sujet conservé':cfg.repeated?' · Erreurs les plus fréquentes en premier':k==='all'?' · Inédites en priorité':' · Répartition équilibrée')
  $('#start').disabled=!n
+}
+function renderQuantity(){
+ const n=cfg.available,value=n?+$('#count').value:0
+ $('#quantity').textContent=value+(value===1?' question':' questions')+(n&&value<cfg.requested?' sur '+cfg.requested+' demandées':'')
+ $('#size [data-v="-1"]').disabled=value<=1
+ $('#size [data-v="1"]').disabled=value>=n
+}
+function chooseQuantity(value){
+ if(cfg.available<2)return
+ cfg.requested=Math.max(1,Math.min(cfg.available,+value))
+ $('#count').value=cfg.requested
+ renderQuantity()
 }
 function start(items,exam=false,mins=0,paper=false){
  if(!items.length)return toast('Aucune question disponible')
@@ -972,7 +991,7 @@ function pause(page){
 document.addEventListener('input',e=>{
  let {id,value,checked}=e.target
  if(id==='search'){search=value;clearTimeout(searchTimer);if(deep)searchTimer=setTimeout(()=>{if($('#rows'))list()},140);else list()}
- if(id==='count')$('#quantity').textContent=value+' questions'
+ if(id==='count')chooseQuantity(value)
 })
 document.addEventListener('change',e=>{
  let {id,value,checked}=e.target
@@ -990,7 +1009,8 @@ document.addEventListener('change',e=>{
  if(id==='ann'&&!checked&&$('#onlyann'))$('#onlyann').checked=false
  if(id==='sort')sort=value
  if(['deep','subject','week','sort'].includes(id))list()
- if(e.target.closest('#setup'))update(false)
+ if(id==='count')chooseQuantity(value)
+ else if(e.target.closest('#setup'))update(false)
 })
 function switchTerm(value){
  if(!readyApp||blocked||session&&!review){apply();return}

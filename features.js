@@ -112,7 +112,7 @@ function specialAction(a,v){
  case 'copyFile':exportCopy(v);break
  case 'checkBank':checkBank(true);break
  case 'resetList':wantedWeeks.clear();subject=week=search='';deep=false;go('Bibliothèque');break
- case 'rangeStep':{const el=$('#count');el.value=+el.value+Number(v);update(false);break}
+ case 'rangeStep':chooseQuantity(+$('#count').value+Number(v));break
  case 'indexMore':showMatches(v);break
  default:return false
  }
