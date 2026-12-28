@@ -269,3 +269,68 @@ button.primary:not(nav button):active{filter:brightness(.88)}
 .journey [role=alert]:empty{display:none}
 .journey .go{margin-top:20px}
 @media(min-width:950px){.journey .jBank{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}}
+:host{max-width:100%;isolation:isolate}
+main{width:min(94%,1240px)}
+main:has(.journey){width:min(94%,1050px);margin-inline:auto}
+.journey{padding-inline:2px}
+.journey h1{text-wrap:balance}
+.opt>.line{flex-wrap:nowrap}
+.opt>.line strong{flex:1}
+.opt>.line .row{flex-wrap:nowrap}
+.opt>.line button{padding:7px 12px}
+.opt small,.eventLine small{margin-top:5px}
+.reveal{border-top:1px solid var(--edge);margin-top:10px;padding-top:9px}
+.rankRow,.compactTask,.courseMini{display:flex;align-items:center;gap:6px;border-radius:13px;border:1px solid var(--edge);margin:5px 0;background:var(--paper);padding:3px 6px}
+.rankRow small{flex:1}
+.grip{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;min-width:32px;font-size:1.28rem;color:var(--sub);padding:0 5px;background:transparent;border:none}
+.lifting{opacity:.65}
+.landing{outline:3px solid light-dark(var(--accent),#71dbbe);outline-offset:-2px}
+.gridGrab>span{position:absolute;right:2px;z-index:2;background:#ffffffdf;border-radius:6px}
+.gridGrab .grip{color:#143454;min-height:27px}
+.gridGrab .block{padding-right:32px}
+.gridGrab.landing .block{outline:3px solid var(--accent)}
+.shortInfo{display:block;flex:1;border:0;text-align:left;background:transparent;padding:5px 0;overflow-wrap:anywhere;line-height:1.25}
+.shortInfo strong{display:block;font-size:.96em;margin-top:3px}
+.shortInfo small{font-size:.83em;font-weight:500;display:inline}
+.shortInfo .subject,.shortInfo .stage{padding:2px 6px}
+.compactTask{border-left:4px solid var(--tone);position:relative}
+.sideMenu{padding:0;margin:0;border:0;position:static}
+.sideMenu summary{padding:0 4px;display:grid;place-items:center;min-width:36px;color:var(--sub);list-style:none}
+.sideMenu summary::-webkit-details-marker{display:none}
+.sideMenu[open]{background:var(--wash)}
+.sideMenu>div{position:absolute;right:0;top:calc(100% - 7px);display:flex;z-index:5;box-shadow:0 8px 20px #0002;background:var(--paper);border:1px solid var(--edge);border-radius:14px;max-width:100%}
+.sideMenu .link{font-size:.9em}
+.layers{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 12px}
+.layers button{font-size:.8rem;min-height:36px;padding:5px 10px}
+.layers button[aria-pressed=true]:before{content:'✓ '}
+.moment{margin:4px 0;align-items:start;gap:5px}
+.moment>div:has(.eventJ),.moment>div:has(.compactTask){padding:0;border:0}
+.moment article.compactTask{padding:3px 5px 3px 1px}
+.moment .eventJ{padding:6px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px}
+.moment .eventJ small{white-space:normal;text-align:right;font-size:.8em}
+#list{display:block;padding-bottom:78px}
+.courseWeek{padding:4px 10px;margin:6px 0}
+#list .courseMini{padding:2px 3px 2px 9px;margin:4px 0;border-left:5px solid var(--tone)}
+.courseMini .link{font-size:1.2em;min-width:40px}
+.courseMini .shortInfo strong{font-size:.94em}
+.eventLine{border-top:1px solid var(--edge);padding-block:6px}
+.eventLine>div{flex:1}
+@media(min-width:760px){
+ main{width:calc(100% - 132px);max-width:1240px;margin:0 auto 0 max(112px,calc((100vw - 1140px)/2))}
+ nav{overflow-y:auto;overscroll-behavior:contain}
+ nav button,nav button.primary{flex-shrink:0}
+ .guide.journey{max-width:760px}
+ .courseRows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+ .weekSplit{grid-template-columns:minmax(210px,30%) minmax(0,1fr);gap:16px}
+ .dashboard>div:first-child,.pickDay{position:static}
+ .agenda{max-width:100%}
+ .days{display:grid;grid-template-columns:1fr}
+ .track{width:clamp(72px,calc((100vw - 217px)/7),160px)}
+}
+@media(min-width:1100px){
+ main{width:calc(100% - 242px);margin-left:max(218px,calc((100vw - 1040px)/2))}
+ .track{width:clamp(95px,calc((100vw - 330px)/7),160px)}
+ .pickDay{position:sticky;top:12px}
+}
+@media(max-height:650px){.pickDay{position:static}nav{padding-top:4px}.guide.journey{margin-top:4px}}
+@media(max-width:420px){.moment{grid-template-columns:2.9em 1fr}.compactTask{gap:2px}.moment time{font-size:.76em}.shortInfo{font-size:.88em}.grip{min-width:28px;padding:0 2px}.sideMenu summary{min-width:32px}.opt .line button{padding:6px 8px}}

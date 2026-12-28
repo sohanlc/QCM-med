@@ -32,10 +32,17 @@ const subtract=(slots,f)=>slots.flatMap(([a,b])=>[[a,Math.min(b,f.start)],[Math.
 function capacity(s,n,now,done,p){
  const date=iso(n),w=wd(n),special=s.special?.find(x=>x.date===date)
  const vac=s.vacations?.some(x=>contains(date,x)),exam=s.exams?.some(x=>contains(date,x))
- const fixed=[...(s.fixed||[]),...(s.feed?.rows||[])].filter(f=>f.date?f.date===date:f.weekday===w+1&&(!f.since||f.since<=date)).map(f=>({...f,state:f.type==='Flexible'?s.flex?.[date+'|'+f.id]||'prevue':'prevue'}))
+ const imported=Object.entries(s.feeds||(s.feed?{personal:s.feed}:{})).flatMap(([layer,f])=>f.rows.filter(x=>x.date===date).map(x=>({...x,layer})))
+ const fixed=[...(s.fixed||[]),...imported].filter(f=>f.date?f.date===date:f.weekday===w+1&&(!f.since||f.since<=date)).map(f=>({...f,layer:f.layer||(f.meal?'meal':'fixed'),state:f.type==='Flexible'?s.flex?.[date+'|'+f.id]||'prevue':'prevue'}))
  const free=fixed.filter(f=>f.state==='annulee'),busy=fixed.filter(f=>f.state!=='annulee')
  const extra=s.bonus?.[date]||0,bonus=extra
  let ranges=special?.slots??(s.slots||slots)[w]
+ const routine=s.prefs?.routine
+ if(routine){
+  const {wake,bed,flexible,grace}=routine,end=bed+(bed<=wake?1440:0)+(flexible?grace:0)
+  const windows=[...(end>1440?[[0,end-1440]]:[]),[wake,Math.min(end,1440)]]
+  ranges=ranges.flatMap(([a,b])=>windows.map(([x,y])=>[Math.max(x,a),Math.min(y,b)]).filter(([a,b])=>a<b))
+ }
  let open=busy.reduce(subtract,ranges),count=r=>sum(r.map(([a,b])=>Math.max(0,b-a)))
  const clip=r=>r.map(([a,b])=>[Math.max(a,now),b]).filter(([a,b])=>a<b)
  const available=count(clip(open)),elapsed=count(open)-available
@@ -43,9 +50,13 @@ function capacity(s,n,now,done,p){
  const cap=Math.max(0,Math.min(p.cap,available*p.margin*(vac?p.vacation:1))+bonus-spent)
  const j0=(!vac&&!exam&&s.allowed?.[w]!==false||extra)?Math.max(0,Math.min(cap,(special?.maxJ0Minutes??p.j0)+bonus-sum(done.filter(x=>!x.stageIndex).map(x=>x.len)))):0
 
- return {date,cap,j0,available,vac,exam,fixed,busy,now,slots:clip(busy.reduce(subtract,open)).sort((a,b)=>a[0]-b[0]),used:0,newTime:0,reserve:0,tasks:[],breaks:[],done}
+ return {date,rank:s.priorityOff?null:s.prefs?.priority,order:s.orders?.[date],cap,j0,available,vac,exam,fixed,busy,now,slots:clip(busy.reduce(subtract,open)).sort((a,b)=>a[0]-b[0]),used:0,newTime:0,reserve:0,tasks:[],breaks:[],done}
 }
 function agenda(d,p){
+ if(d.order?.length||d.rank?.length){
+  const pos=(list,k)=>{const i=list?.indexOf(k)??-1;return i<0?1e6:i}
+  d.tasks.sort((a,b)=>pos(d.order,a.id)-pos(d.order,b.id)||pos(d.rank,a.stage.name)-pos(d.rank,b.stage.name))
+ }
  let cur=d.slots[0]?.[0]??Math.max(p.fallback,d.now),continuous=0,last=-1
  for(const t of d.tasks){
   let start=cur,idx=-1,pause=false
@@ -59,7 +70,7 @@ function agenda(d,p){
    start=cur+(pause?p.pause:0)
    for(const f of [...d.busy].sort((a,b)=>a.start-b.start))if(start<f.end&&start+t.len>f.start)start=f.end
   }
-  if(pause)d.breaks.push([cur,cur+p.pause])
+  if(pause&&p.pause)d.breaks.push([cur,cur+p.pause])
   if(pause||last!==idx)continuous=0
   t.start=start;t.out=idx<0;cur=start+t.len;continuous+=t.len;last=idx
  }
@@ -116,7 +127,7 @@ export function calculerPlan(s,date,now){
     const trial={...d,breaks:[],tasks:[...d.tasks,x].map(y=>({...y}))}
     agenda(trial,p)
     const last=trial.tasks.at(-1)
-    if(last.start+x.len>1440||last.out&&!x.manual&&!s.bonus?.[d.date])continue
+    if(last.start+x.len>1440||trial.tasks.some(t=>t.out&&(s.prefs?.routine||!t.manual&&!s.bonus?.[d.date])))continue
    }
    d.used+=x.len;if(!x.stageIndex)d.newTime+=x.len
    x.at=i;d.tasks.push(x);break
