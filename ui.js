@@ -544,7 +544,7 @@ function question(){
  <div><span class="pill">${unique(q)?'QRU · Une seule réponse':'QCM · Une ou plusieurs réponses'}</span> <small class="inline">${esc(q.difficulte)} ${official(c)?' · Annale '+esc(c.nom.match(/\d{4}/)?.[0]||''):''}</small>
  
  ${review&&state.changes?.some(x=>x.id===q.id&&x.before.stem&&x.at>r.end)?'<p>Question révisée depuis cette séance. La note d’origine est conservée. Consulte l’historique sous la correction.</p>':''}
- <h2 class="stem" id="questionStem">${esc(q.enonce)}</h2><div id="wholeChat"></div><div id="options" tabindex="-1" role="group" aria-label="Propositions"></div><div id="explain"></div></div></div>
+ <h2 class="stem" id="questionStem">${esc(q.enonce)}</h2><div id="wholeChat"></div><div id="options" tabindex="-1" role="group" aria-label="Propositions"></div><div id="explain"></div>${reviewLinks(r)}</div></div>
  <div class="dock" id="bar" role="group" aria-label="Actions de la séance"></div>`
  document.querySelector('main > #bar')?.remove()
  $('main').append(view.querySelector('#bar'))
@@ -804,7 +804,22 @@ function grid(page=Math.floor(session.i/60)){
   return btn((i+1)+(draft(i)?' ✎':'')+(flag?' ⚑':''),'jump',i,color+(i===r.i?' here':''),
    'aria-label="'+label+'"'+(i===r.i?' aria-current="step"':''))
  }).join('')
- pop('Questions','<p>'+summary+'</p>'+shortcut+pages+'<div class="grid">'+cells+'</div>')
+ pop('Questions','<p>'+summary+'</p>'+shortcut+reviewLinks(r)+pages+'<div class="grid">'+cells+'</div>')
+}
+function reviewLinks(r){
+ if(!review)return ''
+ // Follow the original session scores, even if the answer key has changed.
+ let prev=-1,next=-1
+ for(let i=0;i<r.ids.length;i++){
+ const points=r.answers[i]?.points
+ if(i===r.i||!Number.isFinite(points)||points>=1)continue
+ if(i<r.i)prev=i
+ else{next=i;break}
+ }
+ if(prev<0&&next<0)return ''
+ const link=(i,back)=>i<0?'':btn((back?'‹ Q':'Q')+(i+1)+(back?'':' ›'),'jump',i,'',
+  'aria-label="Erreur '+(back?'précédente':'suivante')+', question '+(i+1)+'"')
+ return `<div role="group" aria-label="Erreurs du bilan"><small>Erreurs du bilan · réponses partielles incluses</small><div class="line">${link(prev,true)}${link(next,false)}</div></div>`
 }
 function exportFile(){
  const link=document.createElement('a')
