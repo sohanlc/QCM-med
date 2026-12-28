@@ -418,7 +418,7 @@ function configure(cs=current(),kind='all',exam=false,paper=false,only=null){
  ${!ann&&cs.some(official)?'<label><input type="checkbox" id="onlyann"> Annales uniquement</label>':''}</details>`}
  <label id="time">Durée en minutes · 0 pour désactiver<input type="number" min="0" max="600" value="0" id="mins"></label>
  <div id="size"><strong id="quantity"></strong><div class="rangeRow">${btn('−','rangeStep',-1,'','aria-label="Une question de moins"')}<input type="range" min="1" value="20" id="count" aria-label="Nombre de questions" aria-describedby="pool">${btn('+','rangeStep',1,'','aria-label="Une question de plus"')}</div></div>
- <small id="pool" role="status"></small>${btn('Démarrer','start','','primary full','id="start"')}</div>`)
+ <small id="pool" role="status"></small>${btn('Modifier les filtres','relaxFilters','','full','id="relaxFilters" hidden')}${btn('Démarrer','start','','primary full','id="start"')}</div>`)
  update(true)
 }
 function update(reset){
@@ -428,8 +428,10 @@ function update(reset){
  cfg.repeated=k==='repeated'?repeatedErrors(state.attempts):null
  const refine=[...document.querySelectorAll('.refine:checked')].map(e=>e.value)
  const exclude=cfg.exam&&!cfg.paper&&cfg.cs.some(c=>!Study.eligible(c))
- let groups=cfg.cs.filter(c=>!exclude||Study.eligible(c)).filter(c=>$('#onlyann')?.checked?official(c):!official(c)||!$('#ann')||$('#ann').checked)
- .map(c=>c.questions.filter(q=>(!cfg.only||cfg.only.has(q.id))&&passes(q,k,cfg.repeated)&&refine.every(k=>passes(q,k))&&(!level||q.difficulte===level)))
+ const sources=cfg.cs.filter(c=>!exclude||Study.eligible(c)).filter(c=>$('#onlyann')?.checked?official(c):!official(c)||!$('#ann')||$('#ann').checked)
+ const inScope=q=>!cfg.only||cfg.only.has(q.id)
+ const matches=(q,kind,difficulty,extra)=>passes(q,kind,cfg.repeated)&&extra.every(key=>passes(q,key))&&(!difficulty||q.difficulte===difficulty)
+ const groups=sources.map(c=>c.questions.filter(q=>inScope(q)&&matches(q,k,level,refine)))
  cfg.groups=groups
  let n=groups.reduce((s,g)=>s+g.length,0)
  if(reset)cfg.requested=Math.min(n||20,20)
@@ -443,6 +445,41 @@ function update(reset){
  $('#pool').textContent=!n?'Aucune question disponible. Modifie les filtres ou la sélection.'+info:
   n+(n===1?' disponible':' disponibles')+info+(cfg.paper?' · Ordre du sujet conservé':cfg.repeated?' · Erreurs les plus fréquentes en premier':k==='all'?' · Inédites en priorité':' · Répartition équilibrée')
  $('#start').disabled=!n
+ const action=$('#relaxFilters')
+ action.hidden=true
+ cfg.recovery=null
+ if(n||cfg.paper)return
+ const pool=sources.flatMap(c=>c.questions.filter(inScope))
+ if(!pool.length){
+ $('#pool').textContent=exclude?'Aucune question éligible. Vérifie le mode examen et les cours sélectionnés.':'Aucune question dans cette sélection. Vérifie les cours et les annales.'
+ return
+ }
+ // Keep the main revision category whenever possible.
+ const options=[]
+ if(level)options.push(['Toutes les difficultés',k,'',refine])
+ for(const key of refine)options.push(['Retirer « '+kinds[key]+' »',k,level,refine.filter(x=>x!==key)])
+ if(refine.length>1)options.push(['Retirer les critères supplémentaires',k,level,[]])
+ if(level&&refine.length)options.push(['Retirer la difficulté et les critères supplémentaires',k,'',[]])
+ if(k!=='all'&&(level||refine.length))options.push(['Retirer « '+kinds[k]+' »', 'all',level,refine])
+ if(k!=='all')options.push(['Toutes les questions de la sélection','all','',[]])
+ for(const [title,kind,difficulty,extra] of options){
+ const total=pool.filter(q=>matches(q,kind,difficulty,extra)).length
+ if(!total)continue
+ cfg.recovery={kind,difficulty,extra}
+ action.textContent=title+' · '+total+' disponible'+(total>1?'s':'')
+ action.hidden=false
+ $('#pool').textContent='Aucune question ne correspond aux filtres actuels.'
+ break
+ }
+}
+function relaxFilters(){
+ if(!cfg.recovery||cfg.paper||cfg.available)return
+ const {kind,difficulty,extra}=cfg.recovery
+ $('#kind').value=kind
+ $('#level').value=difficulty
+ for(const box of document.querySelectorAll('#setup .refine'))box.checked=extra.includes(box.value)
+ update(false)
+ $('#start').focus()
 }
 function renderQuantity(){
  const n=cfg.available,value=n?+$('#count').value:0
@@ -927,6 +964,7 @@ document.addEventListener('click',e=>{
 
  case 'paper':configure(current().filter(c=>c.id===v),'all',true,true);break
  case 'global':{const y=scrollY;globalStats=!globalStats;go(screen);window.scrollTo(0,y);break}
+ case 'relaxFilters':relaxFilters();break
  case 'start':{
  if(cfg.exam&&!$('#mins').reportValidity())break
  const items=cfg.paper?cfg.groups.flat():cfg.repeated?priorityReview(cfg.groups,+$('#count').value,cfg.repeated,seen):E.select(cfg.groups,+$('#count').value,seen)
