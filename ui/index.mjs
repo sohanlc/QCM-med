@@ -1,3 +1,4 @@
+import {eligible,addFromBank,syncBank} from './catalog.mjs'
 import {day,iso,wd,calculerPlan,split,duration,dues,key} from '../engine/index.mjs'
 import {restore,store,event} from '../store/index.mjs'
 const palette=Object.fromEntries('Rouge FFC7C7,Rose F8C3DD,Fuchsia F3B6E8,Violet DCC8F5,Indigo C3CCF7,Bleu B8DAFF,Bleu ciel A9E1F5,Cyan 9FE3F0,Turquoise C9F0E6,Menthe B7F0C8,Vert B5E8A0,Citron vert D8F59B,Jaune FFF0A3,Or FAD7A0,Orange clair FFDDB5,Orange FFC58F,Pêche FAD7C4,Beige EBD3B5,Sable E6DDC4,Kaki C9D6A3,Sauge A8C7B0,Gris clair F3F4F6,Gris D6D9DE,Ardoise B9C2CC'.split(',').map(x=>[x.slice(0,-7),'#'+x.slice(-6)]))
@@ -13,7 +14,7 @@ export function mount(api){
  const q=x=>root.querySelector(x)
  root.innerHTML='<main></main><dialog></dialog><div role="status" id="notice"></div>'
  const main=q('main'),dlg=q('dialog')
- function toast(t,allow=false){clearTimeout(timer);q('#notice').innerHTML=esc(t)+(allow?' '+b('undo','Annuler'):'');timer=setTimeout(()=>{undo=null;q('#notice').textContent=''},10000)}
+ function toast(t,allow=false){clearTimeout(timer);q('#notice').innerHTML=esc(t)+(allow?' '+b('undo','Annuler'):'');timer=setTimeout(()=>{undo=null;q('#notice').textContent=''},allow?10000:2600)}
  function pop(title,body,kind='',id=''){
   dlg.innerHTML='<div class="line"><strong>'+title+'</strong>'+b('close','Fermer')+'</div><form data-kind="'+kind+'" data-id="'+esc(id)+'">'+body+'<p class="warn" role="alert"></p>'+(kind?'<button class="primary">Valider</button>':'')+'</form>'
   if(!dlg.open)dlg.showModal();dlg.scrollTop=0
@@ -38,48 +39,78 @@ export function mount(api){
  const name=x=>esc(x.c.subjectName+' · '+x.c.title)+(x.c.durationMinutes>s.settings.maxPart?' · Partie '+x.partIndex:'')
  const delay=x=>x.late?(x.late>=7?'🔥':x.late>=3?'⚠':'⏰')+' +'+x.late+' j':''
  const find=id=>p.all.find(x=>x.id===id)||p.done.find(x=>x.id===id)
+ const icons={today:'M3 11 12 3 21 11V21H15V14H9V21H3Z',week:'M4 5H20V21H4Z M8 3V7 M16 3V7 M4 10H20 M9 15H10 M14 15H15',book:'M12 6Q7 3 3 5V19Q7 17 12 20Q17 17 21 19V5Q17 3 12 6V20',chart:'M5 20V14 M12 20V5 M19 20V10',tune:'M3 7H8 M12 7H21 M3 17H12 M16 17H21 M8 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M12 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',tick:'M5 12l5 5L20 6',clock:'M12 3a9 9 0 1 0 .1 0 M12 7V12L16 14',back:'M19 12H5M11 6L5 12L11 18',arrow:'M9 5l7 7-7 7',play:'M7 4L20 12L7 20Z',plus:'M4 12H20M12 4V20'}
+ const ico=k=>'<svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>'
+ const title=x=>esc(x.c.title.replace(/^S\d{1,2}\s*/i,''))+(x.c.durationMinutes>s.settings.maxPart?' · '+x.partIndex:'')
+ const dayLabel=a=>new Date(a+'T12:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})
+ const short=d=>d===today?'Aujourd’hui':day(d)===n+1?'Demain':fmt(d)
+ const ratio=(a,b)=>Math.round(a*100/(b||1))
+ const meter=(v,shade='var(--accent)')=>'<div class="meter"><i style="width:'+Math.min(100,v)+'%;background:'+shade+'"></i></div>'
+ const tag=x=>'<span class="subject" style="background:'+color(x.c)+'">'+esc(x.c.subjectName)+'</span>'
+ const stage=x=>'<b class="stage">'+esc(x.stage.name)+'</b>'
+ const pref=()=>s.prefs||{}
+ let pending=[],picked,grid=false,expanded=false,firstOpen=true
  function row(x){
   const done=!!x.event
-  return '<article data-task="'+x.id+'"><div class="row">'+(done?'✓':x.projected?'◌':b('done','☐',x.id))+'<button type="button" class="tag" style="background:'+color(x.c)+'" data-op="info" data-v="'+x.id+'">'+(x.manual?'📌 ':'')+esc(x.stage.name)+' · '+name(x)+'</button></div><small>'+dur(x.len)+' · '+(done?fmt(x.event.doneDate)+' · '+(delay(x)||'À l’heure'):x.value.toFixed(1).replace('.',',')+'/10 '+delay(x)+' · '+(x.at===null?'Échéance '+fmt(iso(x.due)):fmt(p.days[x.at].date)+' à '+clock(x.start)+(x.out?' ⚠ hors créneau':'')))+'</small><div class="row">'+(done?b('done','Corriger',x.id):x.projected?'Projection':b('done','J’ai fini',x.id,'primary')+b('later','Reporter',x.id)+(x.stage.qcm?b('quiz',s.settings.catchup&&s.events.some(e=>e.courseId===x.courseId&&e.partIndex===x.partIndex&&e.stageIndex===x.stageIndex-1&&e.mastery&&e.mastery<=3)?'QCM de rattrapage':'▶ QCM',x.id):''))+'</div></article>'
+  const when=done?fmt(x.event.doneDate):x.at===null?'Échéance '+fmt(iso(x.due)):(x.at?short(p.days[x.at].date)+' · ':'')+clock(x.start)
+  return '<article class="task" data-task="'+x.id+'"><div class="row">'+(done?'<span class="passed">✓</span>':x.projected?'<span>◌</span>':'<button class="circle" type="button" aria-label="Valider '+esc(x.stage.name)+'" data-op="done" data-v="'+x.id+'">'+ico('tick')+'</button>')+
+  '<button class="taskBody" type="button" data-op="info" data-v="'+x.id+'"><span class="row">'+tag(x)+stage(x)+(x.manual?'📌':'')+'<small>'+when+'</small></span><strong>'+title(x)+'</strong><small>'+dur(x.len)+(x.projected?' · Projection':done?' · Validé':(x.late?' · <span class="warn">+'+x.late+' j</span>':'')+(pref().scores?' · '+x.value.toFixed(1)+'/10':''))+(x.out?' · Hors créneau':'')+'</small></button></div>'+
+  (done?b('done','Corriger',x.id,'link'):x.projected?'':'<div class="row actions">'+b('later','Reporter',x.id,'link')+(x.stage.qcm?b('quiz',x.c.links?.length?'QCM':'Lier un QCM',x.id,'link'):'')+b('done','Valider',x.id,'link')+'</div>')+'</article>'
  }
- const cards=a=>a.map(row).join('')||'<p>Rien à afficher.</p>'
+ const cards=a=>a.map(row).join('')||'<p class="quiet">Aucune révision ici.</p>'
  const future=()=>p.active.filter(x=>x.at>0).sort((a,b)=>a.at-b.at)
+ function focus(x){
+  const running=s.timer?.id===x.id
+  return '<section class="focusCard" data-task="'+x.id+'"><div class="line"><span class="eyebrow">'+(running?'EN COURS':x.at?'EN AVANCE · '+short(p.days[x.at].date):'À FAIRE EN PREMIER')+'</span>'+stage(x)+'</div><button class="headline" data-op="info" data-v="'+x.id+'">'+title(x)+'</button><div class="row">'+tag(x)+'<small>'+dur(x.len)+(x.late?' · +'+x.late+' j':'')+(x.out?' · Hors créneau':'')+'</small></div><div class="row bigActions">'+
+   (running?b('done',ico('tick')+' Terminer',x.id,'primary')+b('stop','Arrêter',x.id):b('begin',ico('play')+' Commencer',x.id,'primary')+b('done','Déjà fait',x.id))+'</div><div class="line">'+(running?'<span id="elapsed"></span>':b('later',ico('clock')+' Reporter',x.id,'link'))+(x.stage.qcm?b('quiz',x.c.links?.length?'Lancer les QCM ›':'Associer les QCM',x.id,'link'):'')+'</div></section>'
+ }
+ function elapsed(){const el=q('#elapsed');if(el&&s.timer){let t=Math.max(0,Math.floor((Date.now()-s.timer.start)/1000));el.textContent=Math.floor(t/60)+' min '+String(t%60).padStart(2,'0')+' s'}}
  function home(){
   const flex=d.fixed.filter(x=>x.type==='Flexible').sort((a,b)=>a.postponeOrder-b.postponeOrder)
-  const open=flex.filter(x=>x.state==='prevue'),ratio=p.demand/d.available,wait=p.j0.filter(x=>x.at!==0&&x.due<=n)
-  const pick=ratio>1?open:ratio>s.settings.busy?open.slice(0,1):open
-  const late=p.off.slice(0,3).map(x=>name(x)+' '+esc(x.stage.name)+' '+delay(x)).join(' • ')
-  const metric=(t,v)=>'<div><small>'+t+'</small>'+v+'</div>'
-  return '<h1>'+new Date(today+'T12:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})+'</h1><progress value="'+d.done.length+'" max="'+(d.done.length+d.tasks.length||1)+'"></progress><div class="metrics">'+metric('Reste',dur(d.used))+metric('Semaine',p.status)+metric('Retards',p.late.length)+metric('J0 restant',dur(sum(p.j0)))+'</div>'+
-  '<div class="tip"><strong>'+p.advice+'</strong><br>'+'Charge avec les retards · '+dur(p.demand)+' pour '+dur(d.available)+' disponibles. '+(!d.available?'Utilise « + de temps » pour travailler.':(ratio>s.settings.busy?'Report conseillé pour ':'Activités possibles')+' '+pick.map(x=>esc(x.label)+' ('+dur(x.end-x.start)+')').join(', ')+(ratio>1?(p.demand>d.available+pick.reduce((a,f)=>a+f.end-f.start,0)?' · Charge encore élevée, commence par les urgences.':' · Charge réalisable après report.'):''))
-  +'<br>'+s.stages.slice(0,2).map(a=>esc(a.name)+' × '+d.tasks.filter(t=>t.stage===a).length).join(' · ')+(wait.length?' · '+wait.length+' J0 repoussés pour préserver les révisions.':'')+'</div>'+
-  (late?b('late','⚠ '+p.off.length+' retards hors liste · '+late):'')+
-  (d.exam?'<p>Mode examen · priorité au semestre concerné</p>':'')+(d.vac?'<p>Vacances · rythme allégé</p>':'')+
-  (p.missing.length?b('missing',p.missing.length+' sans créneau'):'')+(p.invalid.length?'<p>'+p.invalid.length+' cours à corriger</p>':'')+
-  '<p>'+b('bonus','+ de temps ? '+(s.bonus[today]?dur(s.bonus[today]):''),'','primary')+'</p>'+
-  groups.map((g,i)=>{let a=d.tasks.filter(x=>x.group===i);return a.length?'<h2>'+g+'</h2>'+cards(a):''}).join('')+
-  (!d.tasks.length?'<section>Aucune révision restante aujourd’hui.</section>':'')+
-  (d.done.length?'<h2>✓ Terminé aujourd’hui</h2>'+cards(d.done):'')+
-  '<h2>Si tu veux continuer</h2>'+cards(future().slice(0,4))+b('future','À venir')+' '+b('reports','Reportées')+' '+b('history','Historique')+
-  '<h2>Activités flexibles</h2>'+(flex.map(x=>'<section>'+esc(x.label)+' · '+clock(x.start)+' – '+clock(x.end)+'<div class="row">'+['Prévue','Faite','Annulée'].map((t,i)=>b('flex',t,x.id+'|'+i,['prevue','faite','annulee'][i]===x.state?'primary':'')).join('')+'</div></section>').join('')||'Aucune aujourd’hui.')
+  const open=flex.filter(x=>x.state==='prevue'),load=p.demand/d.available,wait=p.j0.filter(x=>x.at!==0&&x.due<=n)
+  const sorted=d.tasks.slice().sort((a,b)=>a.group-b.group)
+  const next=p.active.find(x=>s.timer?.id===x.id)||sorted[0]||future()[0]
+  const count=d.tasks.length+d.done.length,percent=ratio(d.done.length,count)
+  const late=p.off.slice(0,3).map(x=>title(x)+' · '+esc(x.stage.name)+' +'+x.late+' j').join('<br>')
+  const extras=next?sorted.filter(x=>x.id!==next.id):[]
+  const advice='<details class="advice"><summary>'+esc(p.advice.slice(2).trim())+' · Détail</summary><p>'+dur(d.available)+' disponibles. Avec les retards, la charge totale atteint '+dur(p.demand)+'.</p>'+(load>s.settings.busy&&open.length?'<p>Si besoin, libère du temps en reportant '+(load>1?open:open.slice(0,1)).map(x=>esc(x.label)+' ('+dur(x.end-x.start)+')').join(', ')+'.</p>':'')+(wait.length?wait.length+' J0 repoussés pour garder du temps aux révisions.':'')+'<p>'+p.status+' · '+p.late.length+' retards · '+dur(sum(p.j0))+' de J0 restants</p>'+late+'</details>'
+  return '<div class="dayHeading"><span class="date">'+dayLabel(today)+'</span><h1>Ma journée</h1></div><div class="dashboard"><div><div class="hero"><div><small>Temps restant</small><strong>'+dur(d.used)+'</strong><span>'+d.done.length+' sur '+count+' révisions faites</span></div><div class="ring" style="--v:'+percent+'%"><b>'+percent+' %</b></div></div>'+
+  (s.sim||!d.vac&&!d.exam?'':'<p>'+(d.exam?'Période d’examen':'Vacances · rythme allégé')+'</p>')+
+  (next?focus(next):'<section><h2>'+(!count?'Aucune révision prévue':'Journée terminée')+'</h2><p>Tu peux prendre de l’avance ou ajuster tes disponibilités.</p>'+b('future','Voir la suite')+'</section>')+
+  '<div class="toolsJ">'+b('bonus','＋ Temps'+(s.bonus[today]?' · '+dur(s.bonus[today]):''))+b('late',p.off.length+' retards hors liste')+b('reports','Reports')+'</div>'+
+  (p.missing.length?b('missing',p.missing.length+' sans créneau ›','','link'):'')+
+  (pref().advice!==false?advice:'')+
+  (pref().flex!==false&&flex.length?'<details><summary>Activités · '+flex.length+'</summary>'+flex.map(x=>'<p>'+esc(x.label)+' · '+clock(x.start)+' – '+clock(x.end)+'</p><div class="row">'+['Prévue','Faite','Annulée'].map((t,i)=>b('flex',t,x.id+'|'+i,['prevue','faite','annulee'][i]===x.state?'primary':'')).join('')+'</div>').join('')+'</details>':'')+'</div><div>'+
+  (extras.length?'<div class="line"><h2>Ensuite · '+extras.length+'</h2>'+b('tab','Semaine ›',1,'link')+'</div>'+(pref().focus&&!expanded?b('expand','Afficher la suite'):groups.map((g,i)=>{const a=extras.filter(x=>x.group===i);return a.length?'<div class="group">'+g+'</div>'+cards(a):''}).join('')):'')+
+  (d.done.length?'<details><summary>Terminées · '+d.done.length+'</summary>'+cards(d.done)+'</details>':'')+
+  (pref().extra!==false?'<details '+(!next?'open':'')+'><summary>Si tu veux continuer</summary>'+cards(future().filter(x=>x!==next).slice(0,4))+'</details>':'')+'<div class="row">'+b('future','À venir')+b('history','Historique')+'</div></div></div>'
  }
  function done(x,m){
   if(!x||x.projected)return
-  pop(esc(x.stage.name)+' · '+name(x),input('date','Date de réalisation',x.event?.doneDate||today,'date','required max="'+today+'"')+input('minutes','Minutes réelles (facultatif)',x.event?.actualMinutes,'number','min="1"')+'<p>Maîtrise sur 10</p><div class="row">'+Array.from({length:10},(_,i)=>b('level',i+1,i+1,(m??x.event?.mastery)===i+1?'primary':'')).join('')+'</div><input type="hidden" name="level" value="'+(m??x.event?.mastery??'')+'"><p>'+b('skip','Valider sans maîtrise')+'</p>','done',x.id)
+  m=m??(x.event?undefined:s.scores.filter(r=>r.task===x.id).at(-1)?.mastery)
+  pop(esc(x.stage.name)+' · '+name(x),input('date','Date de réalisation',x.event?.doneDate||today,'date','required max="'+today+'"')+input('minutes','Minutes réelles (facultatif)',x.event?.actualMinutes??(s.timer?.id===x.id?Math.max(1,Math.round((Date.now()-s.timer.start)/60000)):''),'number','min="1"')+'<p>Maîtrise sur 10</p><div class="row">'+Array.from({length:10},(_,i)=>b('level',i+1,i+1,(m??x.event?.mastery)===i+1?'primary':'')).join('')+'</div><input type="hidden" name="level" value="'+(m??x.event?.mastery??'')+'"><p>'+b('skip','Valider sans maîtrise')+'</p>','done',x.id)
  }
  function validate(x,date,m,len){
   const late=Math.max(0,day(date)-x.due-(x.stageIndex?0:s.settings.tolerance))
-  return save(z=>event(z,x,date,m||null,len||null,Date.now()),late?'⏰ +'+late+' j':'✓ À l’heure')
+  return save(z=>{event(z,x,date,m||null,len||null,Date.now());if(z.timer?.id===x.id)delete z.timer},late?'⏰ +'+late+' j':'✓ À l’heure')
  }
  function render(){
   calc()
-  main.innerHTML='<header><strong>QCMed · Mes J</strong>'+b('exit','← Mode QCM')+'</header>'+(s.sim?'<div class="tip">Simulation · '+today+' '+clock(now)+' · '+b('live','Date réelle')+'</div>':'')+[home,week,courses,stats,settings][tab]()+b('add','＋','','add')+'<nav>'+tabs.map((x,i)=>b('tab',x,i,i===tab?'primary':'')).join('')+'</nav>'
+  main.style.setProperty('--accent',accents[pref().accent]||accents[0])
+  main.dataset.layout=pref().layout||'Confort'
+  pending=syncBank(structuredClone(s),api.bank(),realDay()).pending
+  main.innerHTML='<header><strong>QCMed · Mes J</strong>'+b('exit',ico('back')+' QCM')+'</header>'+(s.sim?'<div class="tip">Simulation · '+today+' '+clock(now)+' · '+b('live','Date réelle')+'</div>':'')+[home,week,courses,stats,settings][tab]()+(tab===2?b('add',ico('plus'),'','add'):'')+'<nav>'+tabs.map((x,i)=>b('tab',ico(['today','week','book','chart','tune'][i])+x,i,i===tab?'primary':'')).join('')+'</nav>'
+  elapsed();if(tab!==2)return
   q('.add').id='plus';q('#plus').setAttribute('aria-label','Ajouter des cours')
  }
  async function open(){
   storeJ=store(api.db(),api.scope(),api.read,api.completed)
   s=await storeJ.load(api.seed)
-  if(!s.rev)s=await storeJ.save(s,0)
+  const diff=syncBank(s,api.bank(),realDay())
+  if(!s.rev||diff.changed)s=await storeJ.save(s,s.rev)
+  if(firstOpen){tab=pref().landing||0;grid=pref().weekView==='Grille horaire';firstOpen=false}
+  if(diff.added.length)toast(diff.added.length+' nouveaux cours planifiés')
+  else if(diff.linked.length)toast(diff.linked.length+' séries reliées aux cours')
   render();if(!shell.open)shell.showModal();notify().catch(error)
  }
  root.addEventListener('touchstart',e=>startX=e.touches[0].clientX,{passive:true})
@@ -105,7 +136,8 @@ export function mount(api){
    case 'bonus':return pop('Temps supplémentaire','<p>Uniquement aujourd’hui</p>'+[1,2,3,4,0].map(h=>b('extra',h?'+'+h+' h':'Annuler le bonus',h)).join(' '))
    case 'extra':return save(z=>z.bonus[today]=+v*60)
    case 'flex':{const [id,i]=v.split('|');return save(z=>z.flex[today+'|'+id]=['prevue','faite','annulee'][i])}
-   case 'done':return done(x)
+   case 'done':if(el?.classList.contains('circle')&&pref().quick&&!x.projected&&!x.event)return validate(x,today,null,s.timer?.id===x.id?Math.max(1,Math.round((Date.now()-s.timer.start)/60000)):null)
+    return done(x)
    case 'level':q('[name=level]').value=v;root.querySelectorAll('[data-op=level]').forEach(y=>y.classList.toggle('primary',y===el));return
    case 'skip':q('[name=level]').value='';return q('form').requestSubmit()
    case 'later':return pop('Reporter · '+name(x),select('type','Placement',['Demain au plus tôt','Dans 2 jours','Date précise'])+input('date','Date précise',iso(n+1),'date','min="'+today+'"')+input('len','Durée forcée (min)','','number','min="1"'),'later',v)
@@ -117,7 +149,7 @@ export function mount(api){
   if(kind==='done')return validate(x,v.date,+v.level,+v.minutes)
   if(kind==='later'){
    if(v.type==='Date précise'&&!v.date)throw Error('Choisis une date')
-   return save(z=>z.reports.push({courseId:x.courseId,partIndex:x.partIndex,stageIndex:x.stageIndex,createdDate:today,targetDate:v.type==='Date précise'?v.date:v.type==='Dans 2 jours'?iso(n+2):null,durationOverride:+v.len||null}),'Report enregistré')
+   return save(z=>{if(z.timer?.id===id)delete z.timer;z.reports.push({courseId:x.courseId,partIndex:x.partIndex,stageIndex:x.stageIndex,createdDate:today,targetDate:v.type==='Date précise'?v.date:v.type==='Dans 2 jours'?iso(n+2):null,durationOverride:+v.len||null})},'Report enregistré')
   }
   return edit(kind,id,v,f)
  }
@@ -151,20 +183,20 @@ export function mount(api){
    if(!weeks.has(date))weeks.set(date,[])
    weeks.get(date).push(c)
   }
-  return [...weeks].map(([date,list])=>'<h2 id="w'+date+'">Jeudi '+fmt(date)+' · '+list.length+' cours · '+dur(list.reduce((t,c)=>t+c.durationMinutes,0))+'</h2>'+list.map(c=>'<section><div class="line"><strong class="tag" style="background:'+color(c)+'">'+esc(c.subjectName)+' · '+esc(c.title)+'</strong>'+b('edit','Modifier',c.id)+'</div><small>'+dur(c.durationMinutes)+' '+('★'.repeat(c.importanceOverride||s.subjects.find(x=>x.name===c.subjectName)?.importance||1))+'</small>'+split(c.durationMinutes,s.settings).map((_,i)=>{
+  return [...weeks].map(([date,list])=>'<h2 id="w'+date+'">Jeudi '+fmt(date)+' · '+list.length+' cours · '+dur(list.reduce((t,c)=>t+c.durationMinutes,0))+'</h2>'+list.map(c=>'<section><div class="line"><strong class="tag" style="background:'+color(c)+'">'+esc(c.subjectName)+' · '+esc(c.title)+'</strong>'+b('edit','Modifier',c.id)+'</div><small>'+dur(c.durationMinutes)+(c.generated?' · Auto':'')+(c.links?.length?' · '+c.links.length+' série(s) liée(s)':' · Sans QCM')+' '+('★'.repeat(c.importanceOverride||s.subjects.find(x=>x.name===c.subjectName)?.importance||1))+'</small>'+split(c.durationMinutes,s.settings).map((_,i)=>{
    const a=p.active.find(x=>x.courseId===c.id&&x.partIndex===i+1)
-   return '<div class="line"><span style="color:var(--green)">'+s.stages.map((_,j)=>!a||j<a.stageIndex?'▪':'▫').join('')+'</span>'+(!a?'✓ Terminé':b('info',esc(a.stage.name)+' · '+fmt(iso(a.due))+' '+delay(a),a.id))+'</div>'
+   return '<div class="line"><div style="flex:1">'+meter(ratio(a?a.stageIndex:s.stages.length,s.stages.length))+'</div>'+(!a?'✓ Terminé':b('info',esc(a.stage.name)+' · '+fmt(iso(a.due))+' '+delay(a),a.id))+'</div>'
   }).join('')+'</section>').join('')).join('')||'<section>Aucun cours pour cette sélection.</section>'
  }
  function courses(){
-  return '<h1>Cours</h1>'+b('jump','Semaine en cours')+' '+b('bank','Depuis les QCM')+input('search','Rechercher',search,'search')+select('subject','Matière',['Toutes',...s.subjects.map(x=>x.name)],subject||'Toutes')+select('filter','Afficher',['Tous','En retard','Terminés'],filter)+'<div id="list">'+courseList()+'</div>'
+  return '<div class="line"><h1>Mes cours</h1>'+b('autos','Automatisation','','link')+'</div><div class="tip">'+(pref().autoAdd===false?'Ajout automatique en pause':'Ajout automatique activé')+' · '+s.courses.filter(c=>!c.archived&&c.links?.length).length+' cours reliés</div><div class="row">'+(pending.length?b('inbox',pending.length+' à vérifier'):'')+b('jump','Cette semaine')+b('bank','Banque')+'</div><div class="filters">'+input('search','Rechercher',search,'search')+select('subject','Matière',['Toutes',...s.subjects.map(x=>x.name)],subject||'Toutes')+select('filter','Afficher',['Tous','En retard','Terminés'],filter)+'</div><div id="list">'+courseList()+'</div>'
  }
  root.addEventListener('input',e=>{
   if(q('#rows'))preview()
   if(q('#list')&&!dlg.open){search=q('[name=search]').value;subject=q('[name=subject]').value;filter=q('[name=filter]').value;if(subject==='Toutes')subject='';q('#list').innerHTML=courseList()}
  })
  async function more(a,v,el){
-  if(a==='week'){offset=+v?Math.min(7,Math.max(0,offset+(+v))):0;render();return}
+  if(a==='week'){picked=null;offset=+v?Math.min(7,Math.max(0,offset+(+v))):0;render();return}
   if(a==='add')return courseForm()
   if(a==='edit')return courseForm(s.courses.find(c=>c.id===+v))
   if(a==='another'){q('#rows').insertAdjacentHTML('beforeend',courseRow());preview();q('#rows fieldset:last-child input').focus();return}
@@ -172,7 +204,8 @@ export function mount(api){
   if(a==='archive'){if(confirm('Archiver le cours et conserver ses validations ?'))return save(z=>z.courses.find(c=>c.id===+v).archived=true);return}
   if(a==='info'){
    const x=find(v)
-   return pop(name(x),row(x)+b('edit','Modifier le cours',x.courseId)+b('link','Associer des QCM',v)+s.scores.filter(r=>r.courseId===x.courseId).map(r=>'<p>'+fmt(r.date)+' · '+Math.round(r.pct)+' %</p>').join(''))
+   const steps=[...p.done,...p.all].filter(y=>y.courseId===x.courseId&&y.partIndex===x.partIndex).sort((a,b)=>a.stageIndex-b.stageIndex)
+   return pop(name(x),row(x)+(!x.event&&!x.projected&&s.timer?.id!==x.id?b('begin','Commencer',x.id,'primary'):'')+'<div class="steps">'+steps.map(y=>'<div class="line"><b>'+(y.event?'✓ ':y.projected?'◌ ':'→ ')+esc(y.stage.name)+'</b><small>'+(y.event?fmt(y.event.doneDate):fmt(y.at===null?iso(y.due):p.days[y.at].date))+'</small></div>').join('')+'</div>'+b('edit','Modifier le cours',x.courseId)+b('link','Associer des QCM',v)+s.scores.filter(r=>r.courseId===x.courseId).map(r=>'<p>'+fmt(r.date)+' · '+Math.round(r.pct)+' %</p>').join(''))
   }
   return controls(a,v,el)
  }
@@ -200,7 +233,7 @@ export function mount(api){
   const r=used/cap
   return !cap?'⛔':r<s.settings.normal?'🟢':r<s.settings.busy?'🟡':r>=s.settings.critical&&(p.late.length||p.missing.length)?'🔴':'🟠'
  }
- function week(){
+ function oldWeek(){
   const ext=extended(),monday=n-wd(n)+offset*7,base=s.settings.start
   const days=Array.from({length:7},(_,i)=>ext.days[monday+i-n])
   const metrics=days.filter(Boolean),done=sum(p.done.filter(x=>day(x.event.doneDate)>=monday&&day(x.event.doneDate)<monday+7)),total=done+metrics.reduce((a,x)=>a+x.used,0)
@@ -219,7 +252,7 @@ export function mount(api){
   return '<h1>Planning</h1><div class="line">'+b('week','‹ 7 jours',-1)+b('week','Cette semaine',0)+b('week','7 jours ›',1)+'</div><p>'+dur(done)+' réalisées sur '+dur(total)+'</p><progress value="'+done+'" max="'+(total||1)+'"></progress><small>Jaune · libre　 Gris · occupé　 ◌ projection</small>'+
   (monday+6>=n+s.settings.horizon?'<p>Prévision au-delà de l’horizon de calcul.</p>':'')+'<div class="scroll"><table class="grid"><thead><tr><th>Heure</th>'+headers+'</tr></thead><tbody><tr><th>'+times+'</th>'+columns+'</tr></tbody></table></div>'+metrics.filter(x=>x.used>=s.settings.cap).map(x=>'<p class="warn">Journée très chargée · '+fmt(x.date)+' · '+dur(x.used)+'</p>').join('')
  }
- function stats(){
+ function oldStats(){
   const ext=extended(),all=[...p.done,...p.all],list=s.courses.filter(c=>!c.archived)
   const weeks=Array.from({length:8},(_,i)=>{
    const a=ext.days.slice(i*7,i*7+7),used=a.reduce((t,x)=>t+x.used,0),cap=a.reduce((t,x)=>t+x.cap,0)
@@ -237,6 +270,30 @@ export function mount(api){
   }).join('')).join('')
   return '<h1>Stats</h1><h2>Charge sur huit semaines</h2><div class="scroll"><table>'+weeks+'</table></div><h2>Par matière</h2><div class="scroll"><table><tr><th>Matière</th><th>Cours</th><th>Progression</th><th>Maîtrise</th><th>Retards</th><th>J0</th></tr>'+summary+'</table></div><h2>Tous les cours</h2><div class="scroll"><table><thead><tr><th>Cours</th><th>Prochain J</th><th>Maîtrise</th>'+s.stages.map(x=>'<th>'+esc(x.name)+'</th>').join('')+'</tr></thead><tbody>'+matrix+'</tbody></table></div>'
  }
+ function week(){
+  const base=n-wd(n)+offset*7,ext=extended()
+  const dates=Array.from({length:7},(_,i)=>base+i)
+  const cur=dates.includes(picked)?picked:Math.max(base,n)
+  const selected=ext.days[cur-n]
+  return '<div class="line"><h1>Semaine</h1>'+b('grid',grid?'Agenda':'Grille horaire','','link')+'</div>'+(grid?oldWeek().replace('<h1>Planning</h1>',''):
+  '<div class="line">'+b('week','‹ 7 j',-1)+b('week','Aujourd’hui',0)+b('week','7 j ›',1)+'</div><div class="days">'+dates.map((dd,i)=>{
+    const a=ext.days[dd-n],pct=a?ratio(a.used,a.cap):0
+    return '<button data-op="pick" data-v="'+dd+'" '+(dd===cur?'aria-current="date"':'')+'><small>'+names[i].slice(0,3)+'</small><b>'+iso(dd).slice(8)+'</b>'+meter(pct,a&&a.used>a.cap?'#ea7942':'var(--accent)')+'</button>'
+  }).join('')+'</div><div class="line"><h2>'+dayLabel(iso(cur))+'</h2><small>'+(selected?dur(selected.used)+' / '+dur(selected.cap):'Passé')+'</small></div>'+
+  (cur-n>=s.settings.horizon?'<small>Projection hors horizon</small>':'')+(selected?meter(ratio(selected.used,selected.cap)):'')+'<div class="agenda">'+
+  (selected?[...selected.tasks.map(x=>[x.start,row(x)]),...selected.breaks.map(([a,b])=>[a,'Pause · '+dur(b-a)]),...selected.fixed.filter(f=>f.state!=='annulee').map(f=>[f.start,esc(f.label)+' · '+dur(f.end-f.start)])].sort((a,b)=>a[0]-b[0]).map(([a,t])=>'<div class="moment"><time>'+clock(a)+'</time><div>'+t+'</div></div>').join('')||'<p>Journée libre</p>':'')+'</div>'+cardsDone(cur))
+ }
+ function cardsDone(cur){const a=p.done.filter(x=>x.event.doneDate===iso(cur));return a.length?'<h2>Terminées</h2>'+cards(a):''}
+ function stats(){
+  const weekStart=n-wd(n),wk=p.done.filter(x=>day(x.event.doneDate)>=weekStart&&x.event.doneDate<=today)
+  const all=[...p.done,...p.all],progress=ratio(p.done.length,all.length)
+  return '<h1>Mes progrès</h1><div class="hero"><div><small>Cette semaine</small><strong>'+dur(sum(wk))+'</strong>'+wk.length+' révisions faites</div><div class="ring" style="--v:'+progress+'%"><b>'+progress+' %</b></div></div><small>Progression globale · '+p.done.length+' étapes sur '+all.length+'</small><h2>Les 7 prochains jours</h2><div class="bars">'+p.days.slice(0,7).map((a,i)=>'<button data-op="pick" data-v="'+(n+i)+'"><small>'+dur(a.used).replaceAll(' ','')+'</small><div><i style="height:'+Math.max(3,Math.min(100,a.used*100/Math.max(...p.days.slice(0,7).map(x=>x.used),1)))+'%"></i></div>'+names[wd(n+i)].slice(0,3)+'</button>').join('')+'</div><h2>Par matière</h2><div class="subjects">'+s.subjects.map(sub=>{
+   const a=all.filter(x=>x.c.subjectName===sub.name)
+   if(!a.length)return ''
+   const finished=a.filter(x=>x.event),v=ratio(finished.length,a.length),m=finished.map(x=>x.event.mastery).filter(Boolean)
+   return '<button data-op="bySubject" data-v="'+esc(sub.name)+'"><div class="line">'+tag(a[0])+'<strong>'+v+' %</strong></div>'+meter(v,color(a[0].c))+'<small>'+a.filter(x=>!x.event&&x.late).length+' retards · '+(m.length?'Maîtrise '+(m.reduce((x,y)=>x+y,0)/m.length).toFixed(1)+'/10':'Maîtrise à évaluer')+'</small></button>'
+  }).join('')+'</div><details><summary>Tableaux détaillés</summary>'+oldStats().replace('<h1>Stats</h1>','')+'</details>'
+ }
  const names=['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche']
  const labels={margin:'Capacité utilisée',j0:'Maximum de J0 (min)',cap:'Plafond quotidien (min)',maxPart:'Durée maximum par partie',min:'Minimum par révision',pauseAfter:'Pause après (min)',pause:'Durée de pause',block:'Bloc maximal',vacation:'Capacité en vacances',urgent:'Seuil urgent',soon:'Seuil à faire bientôt',start:'Début de grille',tolerance:'Tolérance J0 (j)',duration:'Durée par défaut',horizon:'Horizon (j)',retention:'Rétention visée',age:'Points d’ancienneté',tau:'Ancienneté (jours)',exam:'Bonus examen',importance:'Bonus importance',mastery:'Bonus maîtrise',reserve:'Réserve urgent / bientôt',fallback:'Départ sans créneau',normal:'Seuil confortable',busy:'Seuil soutenu',critical:'Seuil critique',threshold:'Validation automatique dès (%)'}
  const stageLabels={name:'Nom',gapFromPrev:'Écart (j)',minSpacing:'Minimum (j)',reductionPct:'Réduction (%)',baseScore:'Score initial',retardWeight:'Poids du retard'}
@@ -247,7 +304,58 @@ export function mount(api){
  const periods=['special','vacations','exams','fixed','subjects','stages']
  function settings(){
   const titles=['Jours particuliers','Vacances','Examens','Activités fixes','Matières','Étapes']
-  return '<h1>Réglages</h1>'+b(s.notify?'mute':'notify',s.notify?'Désactiver les rappels':'Résumé du matin · planning ouvert')+'<section><strong>Compte personnel · hors ligne</strong><p>Les données restent sur cet appareil. Exporte une copie avant de changer d’appareil.</p>'+b('export','Exporter')+' '+b('import','Restaurer')+'<input type="file" id="json" accept=".json" hidden></section><div class="row">'+b('general','Moteur et QCM')+b('simulation','Simulation')+'</div><details><summary>Disponibilités</summary>'+names.map((a,i)=>b('slots',a,i)).join(' ')+'</details>'+periods.map((k,i)=>'<details><summary>'+titles[i]+' · '+s[k].length+'</summary>'+s[k].map((x,j)=>'<p>'+b('param',esc(x.name||x.date||x.label||x.semester||'Période')+' '+(x.weekday?names[x.weekday-1]+' '+clock(x.start):x.startDate?fmt(x.startDate)+' – '+fmt(x.endDate):''),k+'|'+j)+'</p>').join('')+b('param','＋ Ajouter',k+'|-1')+'</details>').join('')
+  return '<h1>Mon planning</h1><section><h2>À ma façon</h2><p class="quiet">Choisis ce que tu vois et ce que QCMed fait pour toi.</p><div class="row">'+b('profile','Apparence et raccourcis','','primary')+b('autos','Cours automatiques')+'</div></section><h2>Mon rythme</h2><section><div class="line"><strong>Temps disponible</strong>'+b('param','Jour spécial','special|-1','link')+'</div><div class="schedule">'+names.map((a,i)=>b('slots','<b>'+a.slice(0,3)+'</b><small>'+dur(s.slots[i].reduce((t,[l,r])=>t+r-l,0))+'</small>',i)).join('')+'</div>'+b('rest','Libérer aujourd’hui')+' '+b('bonus','Ajouter du temps')+'</section>'+
+  periods.map((k,i)=>'<details><summary>'+titles[i]+' · '+s[k].length+'</summary>'+s[k].map((x,j)=>'<p>'+b('param',esc(x.name||x.date||x.label||x.semester||'Période')+' '+(x.weekday?names[x.weekday-1]+' '+clock(x.start):x.startDate?fmt(x.startDate)+' – '+fmt(x.endDate):''),k+'|'+j)+'</p>').join('')+b('param','＋ Ajouter',k+'|-1')+'</details>').join('')+
+  '<h2>Outils</h2><div class="row">'+b('general','Réglages avancés')+b('simulation','Simulation')+b(s.notify?'mute':'notify',s.notify?'Désactiver les rappels':'Résumé du matin · planning ouvert')+'</div><section><strong>Sauvegarde locale</strong><p>Les modifications restent sur cet appareil.</p>'+b('export','Exporter')+' '+b('import','Restaurer')+'<input type="file" id="json" accept=".json" hidden></section>'
+ }
+ const colorsJ=['Sapin','Océan','Myrtille','Framboise','Terre cuite']
+ const accents=['#10695e','#245bb2','#6944ac','#a12c65','#a24328']
+ const times=['Automatique','30 min','45 min','60 min','90 min','120 min']
+ function profile(){
+  const u=pref()
+  pop('Mon espace',select('landing','Écran à l’ouverture',tabs.slice(0,4),tabs[u.landing||0])+select('accent','Couleur principale',colorsJ,colorsJ[u.accent||0])+select('layout','Affichage',['Confort','Compact','Grand texte'],u.layout)+select('weekView','Vue de la semaine',['Agenda','Grille horaire'],u.weekView)+check('focus','Afficher une seule priorité à la fois',u.focus)+check('scores','Afficher les scores de priorité',u.scores)+check('advice','Conseil du jour',u.advice!==false)+check('extra','Propositions pour prendre de l’avance',u.extra!==false)+check('flex','Activités flexibles sur l’accueil',u.flex!==false)+check('quick','Valider en un geste avec la coche',u.quick)+'<small>La coche rapide ne donne aucune note de maîtrise. Tu peux annuler pendant 10 secondes.</small>','profile')
+ }
+ function autos(){
+  const u=pref()
+  pop('Cours automatiques',check('autoAdd','Planifier les nouvelles séries de cours',u.autoAdd!==false)+check('useWeek','Dater selon la semaine ISO du cours au lieu de la semaine d’arrivée',u.useWeek)+check('learn','Estimer la durée par matière',u.learn!==false)+'<p class="quiet">Au moins trois cours saisis dans la matière permettent de reprendre leur durée médiane. Sinon, la durée par défaut est utilisée. Les annales et les cours hors examen sont exclus.</p>'+num('duration','Durée par défaut en minutes',s.settings.duration)+'<h2>Matières à suivre</h2>'+s.subjects.map((sub,i)=>'<div class="line">'+check('sub'+i,esc(sub.name),!u.excluded?.includes(sub.name))+select('time'+i,'Durée',times,u.durations?.[sub.name]?u.durations[sub.name]+' min':times[0])+'</div>').join(''),'autos')
+ }
+ function personalise(kind,v){
+  return save(z=>{
+   z.prefs??={}
+   const u=z.prefs
+   if(kind==='profile'){
+    Object.assign(u,{landing:tabs.indexOf(v.landing),accent:colorsJ.indexOf(v.accent),layout:v.layout,weekView:v.weekView})
+    for(const k of ['focus','scores','advice','flex','extra','quick'])u[k]=!!v[k]
+    grid=u.weekView==='Grille horaire';expanded=false
+   }else{
+    if(+v.duration<1)throw Error('Indique une durée positive.')
+    z.settings.duration=+v.duration;u.useWeek=!!v.useWeek;u.learn=!!v.learn;u.autoAdd=!!v.autoAdd;u.excluded=[];u.durations={}
+    z.subjects.forEach((sub,i)=>{if(!v['sub'+i])u.excluded.push(sub.name);if(parseInt(v['time'+i]))u.durations[sub.name]=parseInt(v['time'+i])})
+    syncBank(z,api.bank(),realDay())
+   }
+  },'Préférences enregistrées')
+ }
+ const realDay=()=>{const t=new Date();return Math.floor((+t-t.getTimezoneOffset()*60000)/86400000)}
+ async function adapt(a,v){
+  if(a==='profile')return profile()
+  if(a==='autos')return autos()
+  if(a==='rest'){
+   if(!confirm('Libérer les créneaux du jour ? Les reports fixés manuellement restent en place.'))return
+   return save(z=>{z.special=z.special.filter(f=>f.date!==today);z.special.push({date:today,slots:[]});delete z.bonus[today]},'Créneaux libérés')
+  }
+  if(a==='begin'){
+   if(s.timer&&s.timer.id!==v&&!confirm('Changer de révision en cours ?'))return
+   tab=0;shell.scrollTop=0;return save(z=>z.timer={id:v,start:Date.now()},'Chronomètre lancé')
+  }
+  if(a==='stop')return save(z=>delete z.timer,'Chronomètre arrêté')
+  if(a==='expand'){expanded=true;render();return}
+  if(a==='grid'){grid=!grid;render();return}
+  if(a==='pick'){picked=+v;tab=1;offset=Math.floor((picked-n+wd(n))/7);grid=false;render();return}
+  if(a==='bySubject'){subject=v;search=filter='';tab=2;render();shell.scrollTop=0;return}
+  if(a==='inbox')return pop('Séries à vérifier','<p>Relie une série à un cours existant ou ajoute-la comme nouveau cours.</p>'+pending.map((c,i)=>{
+    const matches=s.courses.filter(x=>!x.archived&&c.matiere.toLowerCase().startsWith(x.subjectName.toLowerCase())).sort((a,b)=>Number(!!a.links?.length)-Number(!!b.links?.length))
+    return '<label>'+esc(c.matiere+' · '+c.nom)+'<select name="pending'+i+'"><option value="">Plus tard</option><option value="add">Nouveau cours</option><option value="ignore">Ignorer</option>'+matches.map(x=>'<option value="'+x.id+'">'+esc(x.title)+'</option>').join('')+'</select></label>'
+   }).join(''),'pending')
  }
  const ranges=slots=>[0,1,2].map(i=>'<div class="row">'+time('a'+i,'Début '+(i+1),slots[i]?.[0])+time('b'+i,'Fin '+(i+1),slots[i]?.[1])+'</div>').join('')
  function getRanges(v){
@@ -266,7 +374,7 @@ export function mount(api){
    return Array.isArray(val)?val.map((x,i)=>num(k+i,t+' · '+(i+1),x)).join(''):['start','fallback'].includes(k)?time(k,t,val):num(k,t+(['margin','vacation','retention','normal','busy','critical'].includes(k)?' (fraction de 1)':''),val)
   }).join('')+check('auto','Validation automatique après QCM',s.settings.auto)+check('catchup','Proposer un rattrapage si maîtrise ≤ 3',s.settings.catchup),'general')
   if(a==='simulation')return pop('Simulation',input('date','Jour',today,'date','required')+time('time','Heure',now)+'<p>Les validations restent enregistrées.</p>','sim')
-  if(a==='slots')return pop(names[v],check('yes','Autoriser les J0',s.allowed[v])+ranges(s.slots[v]),'slots',v)
+  if(a==='slots')return pop(names[v],check('yes','Autoriser les J0',s.allowed[v])+ranges(s.slots[v])+'<details><summary>Copier sur d’autres jours</summary>'+names.map((a,i)=>+v===i?'':check('copy'+i,a,false)).join('')+'</details>','slots',v)
   if(a==='export'){
    const link=document.createElement('a')
    link.href=URL.createObjectURL(new Blob([JSON.stringify(s)],{type:'application/json'}));link.download='Mes-J-'+today+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);return
@@ -290,7 +398,8 @@ export function mount(api){
    if(confirm('Supprimer ce réglage ?'))return save(z=>z[k].splice(+i,1))
    return
   }
-  return quiz(a,v)
+  if(['quiz','link','bank','notify','mute'].includes(a))return quiz(a,v)
+  return adapt(a,v)
  }
  root.addEventListener('change',async e=>{
   if(e.target.id!=='json'||!e.target.files[0])return
@@ -301,10 +410,23 @@ export function mount(api){
   }catch{toast('Sauvegarde incompatible. Planning conservé.')}
  })
  async function prefs(kind,id,v,f){
+  if(kind==='pending')return save(z=>{
+   pending.forEach((c,i)=>{
+    const id=v['pending'+i]
+    if(!id)return
+    if(id==='add')addFromBank(z,c,realDay())
+    else if(id!=='ignore'){
+     const entry=z.courses.find(x=>x.id===+id)
+     entry.links=[...new Set([...(entry.links||[]),c.id])];entry.manualLinks=true
+    }
+    z.processed=[...new Set([...(z.processed||[]),c.id])]
+   })
+  })
+  if(['profile','autos'].includes(kind))return personalise(kind,v)
   if(kind==='links'||kind==='bank')return links(kind,id,f)
   return save(z=>{
    if(kind==='sim'){z.sim=v.date;z.simMin=toMin(v.time||'00:00')}
-   if(kind==='slots'){z.slots[id]=getRanges(v);z.allowed[id]=!!v.yes}
+   if(kind==='slots'){names.forEach((a,i)=>{if(+id===i||v['copy'+i]){z.slots[i]=getRanges(v);z.allowed[i]=!!v.yes}})}
    if(kind==='general'){
     for(const k in labels){
      const x=z.settings[k]
@@ -339,7 +461,7 @@ export function mount(api){
    a='link'
   }
   if(a==='link'||a==='bank'){
-   const list=bank.map(c=>'<label class="game"><input type="checkbox" name="game" value="'+esc(c.id)+'" '+(x?.c.links?.includes(c.id)?'checked':'')+'> '+esc(c.matiere+' · '+c.nom)+'</label>').join('')
+   const list=bank.filter(c=>a==='link'||eligible(c)&&!s.courses.some(y=>y.links?.includes(c.id))).map(c=>'<label class="game"><input type="checkbox" name="game" value="'+esc(c.id)+'" '+(x?.c.links?.includes(c.id)?'checked':'')+'> '+esc(c.matiere+' · '+c.nom)+'</label>').join('')
    pop(a==='bank'?'Ajouter depuis la banque':'Associer les séries',input('query','Rechercher un cours','','search')+(list||'<p>Aucun cours dans ce semestre.</p>'),a==='bank'?'bank':'links',v)
   }
   if(a==='notify'){
@@ -356,14 +478,15 @@ export function mount(api){
   const bank=api.bank().filter(c=>games.includes(c.id))
   const cid=find(id)?.courseId
   await save(z=>{
-   if(kind==='links')z.courses.find(c=>c.id===cid).links=games
+   if(kind==='links'){
+    Object.assign(z.courses.find(c=>c.id===cid),{links:games,manualLinks:true,autoLinks:false})
+    z.processed=[...new Set([...(z.processed||[]),...games])]
+   }
    else{
-    let next=z.courses.reduce((a,c)=>Math.max(a,c.id),0)
     for(const c of bank){
-     if(z.courses.some(a=>!a.archived&&a.links?.includes(c.id)))continue
-     const sub=z.subjects.find(x=>c.matiere.toLowerCase().startsWith(x.name.toLowerCase()))
-     z.courses.push({id:++next,title:c.nom,subjectName:sub?.name||c.matiere,durationMinutes:z.settings.duration,addedDate:iso(thursday(n)),links:[c.id]})
-     if(!sub&&!z.subjects.some(x=>x.name===c.matiere))z.subjects.push({name:c.matiere,colorName:'Gris clair',importance:1,semester:''})
+     if(z.courses.some(a=>a.links?.includes(c.id)))continue
+     addFromBank(z,c,realDay())
+     z.processed=[...new Set([...(z.processed||[]),c.id])]
     }
    }
   })
@@ -375,8 +498,8 @@ export function mount(api){
   const mastery=Math.min(10,Math.max(1,Math.round(pct/10)))
   const auto=s.settings.auto&&pct>=s.settings.threshold
   await save(z=>{
-   z.scores.push({run,courseId:x.courseId,task:id,pct,date:today})
-   if(auto)event(z,x,today,mastery,null,Date.now())
+   z.scores.push({run,courseId:x.courseId,task:id,pct,mastery,date:today})
+   if(auto){event(z,x,today,mastery,null,Date.now());if(z.timer?.id===x.id)delete z.timer}
   },auto?'J validé après le QCM':'Score enregistré',auto)
   if(!auto)done(x,mastery)
  }
@@ -395,5 +518,6 @@ export function mount(api){
  }
  document.addEventListener('visibilitychange',refresh)
  setInterval(refresh,60000)
+ setInterval(()=>{if(shell.open)elapsed()},1000)
  return {open,result}
 }

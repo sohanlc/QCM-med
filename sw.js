@@ -1,6 +1,6 @@
 'use strict'
-const cacheName='qcmed-pages-shell-42'
-const files=['engine/index.mjs','store/index.mjs','ui/index.mjs','ui/style.css','planning.js?v=3','planning.css?v=2','./','index.html','qcmed-core.js?v=16','engine.js?v=17','study.js?v=25','storage.js?v=21','features.js?v=27','notions.js?v=16','tutor.js?v=16','atelier.js?v=16','connexion.js','compte.js?v=23','sync.js?v=24','account.css?v=22','ui.js?v=49','ui.css?v=23','qc.svg','manifest.webmanifest','icon-192.png','icon-512.png','banque-p2-index.json']
+const cacheName='qcmed-pages-shell-43'
+const files=['ui/catalog.mjs','engine/index.mjs','store/index.mjs','ui/index.mjs','ui/style.css','planning.js?v=3','planning.css?v=2','./','index.html','qcmed-core.js?v=16','engine.js?v=17','study.js?v=25','storage.js?v=21','features.js?v=27','notions.js?v=16','tutor.js?v=16','atelier.js?v=16','connexion.js','compte.js?v=23','sync.js?v=24','account.css?v=22','ui.js?v=49','ui.css?v=23','qc.svg','manifest.webmanifest','icon-192.png','icon-512.png','banque-p2-index.json']
 const url=x=>new URL(x,self.registration.scope).href
 const assets=new Set(files.map(url))
 self.addEventListener('install',e=>e.waitUntil((async()=>{
