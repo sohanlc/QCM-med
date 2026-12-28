@@ -575,7 +575,7 @@ export function mount(api){
  root.addEventListener('pointermove',e=>{
   const a=dragging;if(!a||e.pointerId!==a.id)return
   const list=[...main.querySelectorAll('[data-sort]')].filter(el=>el.dataset.sort===a.line.dataset.sort)
-  const dist=el=>{const r=el.getBoundingClientRect();return Math.abs(r.y+r.height/2-e.clientY)}
+  const dist=el=>{const r=(el.querySelector('.grip')||el).getBoundingClientRect();return Math.abs(r.y+r.height/2-e.clientY)}
   a.over.classList.remove('landing')
   a.over=list.sort((x,y)=>dist(x)-dist(y))[0]||a.line;a.over.classList.add('landing')
   if(e.clientY<65||e.clientY>innerHeight-90)shell.scrollBy(0,e.clientY<65?-18:18)
@@ -762,7 +762,7 @@ export function mount(api){
   const days=Array.from({length:7},(_,i)=>ext.days[monday+i-n])
   const metrics=days.filter(Boolean),done=sum(p.done.filter(x=>day(x.event.doneDate)>=monday&&day(x.event.doneDate)<monday+7)),total=done+metrics.reduce((a,x)=>a+x.used,0)
   const headers=days.map((x,i)=>'<th>'+['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'][i]+' '+fmt(iso(monday+i))+'<small>'+(x?loadDot(x.used,x.cap)+' '+dur(x.used)+' / '+dur(x.cap):'Passé')+'</small></th>').join('')
-  const block=(a,b,t,bg,id)=>'<'+(id?'button data-op="info" data-v="'+id+'"':'div')+' class="block" style="top:'+((a-base)*2)+'px;height:'+((b-a)*2)+'px;background:'+bg+'">'+t+'</'+(id?'button':'div')+'>'
+  const block=(a,b,t,bg,id)=>b<=base?'':'<'+(id?'button data-op="info" data-v="'+id+'"':'div')+' class="block" style="top:'+(Math.max(0,a-base)*2)+'px;height:'+((b-Math.max(a,base))*2)+'px;background:'+bg+'">'+t+'</'+(id?'button':'div')+'>'
   const columns=days.map((x,i)=>{
    let html=''
    if(x){
