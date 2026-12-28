@@ -213,7 +213,7 @@
  const seed=await read('local','planningJ:1:'+membership.scope())??await mobileCall('personalPlanning',{token:membership.token(),scope:membership.scope()})
  if(!membership.personal())return
  shell.replaceChildren();const fresh=shell.appendChild(document.createElement("div")).attachShadow({mode:"open"})
- const api={shell,root:fresh,seed,db:()=>db,scope:()=>membership.scope(),read,completed,bank:()=>current(),launch:(cs,id)=>{shell.close();configure(cs);cfg.personalJ=id;const setup=cfg;modal.addEventListener('close',()=>{if(cfg===setup&&!session&&!modal.open)trigger.click()},{once:true})}}
+ const api={calendar:link=>membership.personal()?mobileCall("myCalendar",{link,scope:membership.scope(),token:membership.token()}):Promise.reject(),shell,root:fresh,seed,db:()=>db,scope:()=>membership.scope(),read,completed,bank:()=>current(),launch:(cs,id)=>{shell.close();configure(cs);cfg.personalJ=id;const setup=cfg;modal.addEventListener('close',()=>{if(cfg===setup&&!session&&!modal.open)trigger.click()},{once:true})}}
  window.personalJ=module.mount(api)
  const sheet=document.createElement('style');sheet.textContent=css;fresh.append(sheet)
  }

@@ -32,17 +32,17 @@ const subtract=(slots,f)=>slots.flatMap(([a,b])=>[[a,Math.min(b,f.start)],[Math.
 function capacity(s,n,now,done,p){
  const date=iso(n),w=wd(n),special=s.special?.find(x=>x.date===date)
  const vac=s.vacations?.some(x=>contains(date,x)),exam=s.exams?.some(x=>contains(date,x))
- const fixed=(s.fixed||[]).filter(f=>f.weekday===w+1).map(f=>({...f,state:f.type==='Flexible'?s.flex?.[date+'|'+f.id]||'prevue':'prevue'}))
+ const fixed=[...(s.fixed||[]),...(s.feed?.rows||[])].filter(f=>f.date?f.date===date:f.weekday===w+1&&(!f.since||f.since<=date)).map(f=>({...f,state:f.type==='Flexible'?s.flex?.[date+'|'+f.id]||'prevue':'prevue'}))
  const free=fixed.filter(f=>f.state==='annulee'),busy=fixed.filter(f=>f.state!=='annulee')
- const extra=s.bonus?.[date]||0,bonus=extra+sum(free.map(f=>f.end-f.start))
+ const extra=s.bonus?.[date]||0,bonus=extra
  let ranges=special?.slots??(s.slots||slots)[w]
  let open=busy.reduce(subtract,ranges),count=r=>sum(r.map(([a,b])=>Math.max(0,b-a)))
  const clip=r=>r.map(([a,b])=>[Math.max(a,now),b]).filter(([a,b])=>a<b)
- const available=count(clip(ranges)),elapsed=count(ranges)-available
+ const available=count(clip(open)),elapsed=count(open)-available
  const spent=Math.max(0,sum(done.map(x=>x.len))-elapsed)
  const cap=Math.max(0,Math.min(p.cap,available*p.margin*(vac?p.vacation:1))+bonus-spent)
  const j0=(!vac&&!exam&&s.allowed?.[w]!==false||extra)?Math.max(0,Math.min(cap,(special?.maxJ0Minutes??p.j0)+bonus-sum(done.filter(x=>!x.stageIndex).map(x=>x.len)))):0
- for(const f of free)open.push([f.start,f.end])
+
  return {date,cap,j0,available,vac,exam,fixed,busy,now,slots:clip(busy.reduce(subtract,open)).sort((a,b)=>a[0]-b[0]),used:0,newTime:0,reserve:0,tasks:[],breaks:[],done}
 }
 function agenda(d,p){
@@ -100,6 +100,12 @@ export function calculerPlan(s,date,now){
   for(let i=x.first;i<days.length;i++){
    const d=days[i],left=d.cap-d.used-x.len
    if(!x.manual&&(left<0||!x.stageIndex&&(d.newTime+x.len>d.j0||!x.late&&left<d.reserve)))continue
+   if(d.busy.length||s.prefs?.fresh){
+    const trial={...d,breaks:[],tasks:[...d.tasks,x].map(y=>({...y}))}
+    agenda(trial,p)
+    const last=trial.tasks.at(-1)
+    if(last.start+x.len>1440||last.out&&!x.manual&&!s.bonus?.[d.date])continue
+   }
    d.used+=x.len;if(!x.stageIndex)d.newTime+=x.len
    x.at=i;d.tasks.push(x);break
   }

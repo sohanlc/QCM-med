@@ -124,7 +124,7 @@ export function addFromBank(s,a,n){
  const learned=history.length>=3&&s.prefs?.learn!==false?history[Math.floor((history.length-1)/2)]:0
  const durationMinutes=s.prefs?.durations?.[name]||learned||s.settings.duration
  const id=s.courses.reduce((i,c)=>Math.max(i,c.id),0)+1
- s.courses.push({id,title:a.nom,subjectName:name,durationMinutes,addedDate:s.prefs?.useWeek?arrival(a,n):iso(n-wd(n)+3),links:[a.id],generated:true,bankSemester:a.sem||1})
+ s.courses.push({id,title:a.nom,subjectName:name,durationMinutes,addedDate:s.prefs?.useWeek?arrival(a,n):iso(s.prefs?.fresh?n:n-wd(n)+3),links:[a.id],generated:true,bankSemester:a.sem||1})
  return id
 }
 export function syncBank(s,bank,n){
