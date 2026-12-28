@@ -501,7 +501,7 @@ function chooseQuantity(value){
 function start(items,exam=false,mins=0,paper=false){
  if(!items.length)return toast('Aucune question disponible')
  let r={id:C.uid(),sem:state.sem,ids:items.map(q=>q.id),orders:items.map(q=>E.order(q,official(owner.get(q.id)))),answers:{},drafts:{},i:0,exam,paper,mins,left:mins*60000,started:C.now(),name:uniq(items.map(q=>q.matiere)).join(' · ')}
- state.runs.unshift(r);openRun(r)
+ state.runs.unshift(r);openRun(r);return r
 }
 function openRun(r,readOnly=false){
  if(!readOnly){
@@ -769,6 +769,7 @@ function backToMisses(){
 }
 // The read-only session shares its question list with the completed run.
 const reviewMarks=new WeakMap()
+const planningReturns=new WeakMap()
 function rememberReview(r){
  const key=$('.wholeKey[open]')
  const item=$('#options [data-a="tutor"][aria-expanded="true"]')?.dataset.v
@@ -805,7 +806,7 @@ function result(r){
  const mark=reviewMark(r)
  const breakdown=f=>uniq(items.map(f)).map(k=>{const a=Object.keys(r.answers).filter(i=>f(byId.get(r.ids[i]))===k).map(i=>r.answers[i]);return `<p>${esc(k)} · ${grade(E.summary({answers:a}).grade)} (${a.length})</p>`}).join('')
  let previous=state.runs.find(x=>x.end&&x.end<r.end&&x.sem===r.sem&&x.name===r.name&&x.exam===r.exam)
- view.innerHTML=`${btn('‹ Historique','historyReturn',r.id,'plain')}<h1>Bilan de séance</h1><div class="hero"><div><div class="tag">${esc(r.name)}</div><h2>${grade(s.grade)} · ${pc(Math.round(s.grade*5))}</h2><p>${num(s.grade*s.n/20)} points sur ${s.n} · ${r.ids.length-s.n} non évaluées</p></div></div>
+ view.innerHTML=`${btn('‹ Historique','historyReturn',r.id,'plain')}${planningReturns.has(r.ids)?btn('Retour au tour planifié','returnPlanning',r.id,'full','aria-haspopup="dialog"'):''}<h1>Bilan de séance</h1><div class="hero"><div><div class="tag">${esc(r.name)}</div><h2>${grade(s.grade)} · ${pc(Math.round(s.grade*5))}</h2><p>${num(s.grade*s.n/20)} points sur ${s.n} · ${r.ids.length-s.n} non évaluées</p></div></div>
  ${state.attempts.some(a=>a.neutral&&a.id.startsWith(r.id+':'))?'<p>Note historique. Certaines réponses ont été neutralisées dans les statistiques après correction.</p>':''}<section><b>${s.good} justes　 ${s.partial} partielles　 ${s.bad} fausses</b><details><summary>Voir le détail des résultats</summary>${previous?'Séance précédente · '+grade(E.summary(previous).grade):''}<h3>Matières</h3>${breakdown(q=>q.matiere)}<h3>Cours</h3>${breakdown(q=>q.cours)}</details>
  ${mark?btn('Reprendre la correction · Q'+(mark.index+1)+' / '+r.ids.length,'resumeReview',r.id,'primary full')+btn('Depuis la première question','review',r.id,'full'):btn('Consulter la correction','review',r.id,'primary full')}${s.n>s.good?btn('Cartes vrai / faux · Mes erreurs','cards',r.id,'full')+btn('Voir uniquement les items ratés','missPage',r.id,'full'):''}${s.n<r.ids.length?btn('Faire les questions non évaluées ('+(r.ids.length-s.n)+')','skipped',r.id,'full'):''}${Object.values(r.answers).some(a=>a.unsure)?btn('Rejouer mes hésitations','retryDoubts',r.id,'full'):''}</section><div class="tools">${btn('Nouvelle série','again',r.id)}${btn('Refaire mes erreurs','redoErrors',r.id,'',s.n===s.good?'disabled':'')}${btn('Refaire la série','repeat',r.id)}</div>`
 }
@@ -1015,6 +1016,7 @@ document.addEventListener('click',e=>{
  case 'discardIssue':modal.close();$('#panel').replaceChildren();break
  case 'skip':state.intro=true;save();modal.close();break
  case 'welcome':welcome(+v);break
+ case 'returnPlanning':planningReturns.get(run()?.ids)?.();break
  case 'historyReturn':{
  go('Statistiques','history')
  const row=Array.from(view.querySelectorAll('.historyRow')).find(el=>el.dataset.v===v)
@@ -1088,7 +1090,9 @@ document.addEventListener('click',e=>{
  if(cfg.exam&&!$('#mins').reportValidity())break
  const items=cfg.paper?cfg.groups.flat():cfg.repeated?priorityReview(cfg.groups,+$('#count').value,cfg.repeated,seen):E.select(cfg.groups,+$('#count').value,seen)
  if(items.length&&cfg.fromSelection){multi=false;selected.clear()}
- start(items,cfg.exam,cfg.exam?Math.min(600,Math.max(0,+$('#mins').value)):0,cfg.paper);break}
+ const started=start(items,cfg.exam,cfg.exam?Math.min(600,Math.max(0,+$('#mins').value)):0,cfg.paper)
+ if(started&&cfg.returnPlanning)planningReturns.set(started.ids,cfg.returnPlanning)
+ break}
  case 'focus':focusMode=!focusMode;document.body.classList.toggle('focus',focusMode);b.textContent=focusMode?'Afficher le menu':'Concentration';break
  case 'answer':pick(b,v);break
  case 'flag':{let id=session.ids[session.i],on=state[v].includes(id)

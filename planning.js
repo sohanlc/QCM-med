@@ -27,6 +27,7 @@
  p,small,label{color:var(--sub)}
  section,article,form{padding:16px;background:var(--paper);border:1px solid var(--edge);border-radius:19px;margin:10px 0;overflow-wrap:anywhere}
  section{background:var(--wash)}
+ article:focus{outline:3px solid var(--accent);outline-offset:2px}
  article b,small{display:block}
  article b{margin:4px 0 12px}
  .week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:14px 0}
@@ -183,8 +184,14 @@
    case 'quiz':{
     const c=course(x.cid)
     if(!c||session||blocked)return error('Séance indisponible.')
+    const origin={key,tab,id,top:shell.scrollTop}
     shell.close()
     configure([c])
+    const setup=cfg
+    setup.returnPlanning=openPlanner.bind(null,origin)
+    modal.addEventListener('close',()=>{
+     if(cfg===setup&&!session&&!modal.open)setup.returnPlanning()
+    },{once:true})
     return
    }
   }
@@ -196,17 +203,36 @@
  document.addEventListener('visibilitychange',()=>{
   if(!document.hidden&&shell.open&&!editing&&lastDay!==today()){lastDay=today();render()}
  })
- trigger.onclick=async()=>{
+ trigger.onclick=()=>openPlanner()
+ async function openPlanner(origin){
   if(!readyApp||session||blocked||!membership.scope())return
   const k='planner:1:'+membership.scope()+':'+state.sem
+  if(origin&&origin.key!==k)return
   if(key!==k||lastDay!==today()){day=lastDay=today();tab=0}
   key=k
   try{
-   data=await load()
-   if(session||modal.open||blocked)return
-   render()
+   const latest=await load()
+   if(session||modal.open||shell.open||blocked||k!==key||k!=='planner:1:'+membership.scope()+':'+state.sem)return
+   data=latest
+   const item=origin&&data.items.find(x=>x.id===origin.id)
+   if(item){
+    tab=origin.tab
+    if(tab===0&&item.date!==today()&&(item.done||item.date>today()))tab=1
+    if(tab===1)day=item.date
+   }
+   render(origin&&!item?'Ce tour ne figure plus dans le planning.':'')
    shell.showModal()
-   shell.scrollTop=0
+   shell.scrollTop=item?origin.top:0
+   if(item){
+    const target=Array.from(root.querySelectorAll('article button')).find(b=>b.dataset.id===item.id)
+    if(target){
+     const card=target.closest('article')
+     card.tabIndex=-1
+     card.focus({preventScroll:true})
+     const bounds=card.getBoundingClientRect()
+     if(bounds.top<0||bounds.bottom>shell.clientHeight)card.scrollIntoView({block:'center'})
+    }
+   }
   }catch{toast('Impossible d’ouvrir le planning sur cet appareil.')}
  }
  const observer=new MutationObserver(()=>{
