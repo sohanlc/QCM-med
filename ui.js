@@ -155,7 +155,7 @@ function visit(page){
  pause(page)
 }
 window.addEventListener('popstate',e=>{
- if(modal.open)modal.close()
+ if(modal.open&&!dismissPanel())return
  if(!session&&away&&e.state?.qcRun===away.id)returnRun()
  else if(session&&!review&&e.state?.qcAway===session.id)pauseForForward(e.state)
 })
@@ -179,7 +179,7 @@ modal.addEventListener('touchend',e=>{
  if(!gesture)return
  const p=e.changedTouches[0],dy=p.clientY-gesture.clientY,dx=p.clientX-gesture.clientX
  gesture=null
- if(dy>65&&dy>Math.abs(dx)*1.5&&modal.scrollTop<=0)modal.close()
+ if(dy>65&&dy>Math.abs(dx)*1.5&&modal.scrollTop<=0)dismissPanel()
 },{passive:true})
 modal.addEventListener('touchcancel',()=>gesture=null)
 
@@ -948,6 +948,31 @@ async function mergeData(raw,rev,legacy){
  toast((legacy?'Progression V1 récupérée · ':'Import terminé · ')+(state.attempts.length-prev.attempts.length)+' nouvelles réponses')
 }
 $('#file').onchange=e=>{ingest(e.target.files[0]);e.target.value=''}
+// Compare against the form as opened, including an existing local report.
+function reportChanged(){
+ const note=$('#issueNote')
+ if(!note)return false
+ if(note.value!==note.defaultValue)return true
+ return [$('#issueType'),$('#issueItem')].some(select=>{
+  const initial=Array.from(select.options).find(option=>option.defaultSelected)||select.options[0]
+  return select.value!==initial.value
+ })
+}
+function dismissPanel(){
+ if(!reportChanged()){modal.close();return true}
+ if(!$('#issueExit')){
+ $('#panel').insertAdjacentHTML('beforeend',`<section id="issueExit" role="group" aria-labelledby="issueExitTitle">
+ <h3 id="issueExitTitle">Quitter sans enregistrer les modifications du signalement ?</h3>
+ ${btn('Continuer à rédiger','keepIssue','','primary full')}
+ ${btn('Fermer sans enregistrer','discardIssue','','full')}</section>`)
+ }
+ $('#issueExit [data-a="keepIssue"]').focus()
+ return false
+}
+modal.addEventListener('cancel',e=>{
+ if(reportChanged()){e.preventDefault();dismissPanel()}
+})
+modal.addEventListener('input',()=>$('#issueExit')?.remove())
 // A drag that began inside the dialog must not dismiss it.
 function outside(box,x,y){return x<box.left||x>box.right||y<box.top||y>box.bottom}
 let backdrop=false
@@ -958,7 +983,7 @@ modal.addEventListener('pointercancel',()=>{backdrop=false})
 modal.addEventListener('click',e=>{
  if(backdrop&&e.target===modal&&outside(modal.getBoundingClientRect(),e.clientX,e.clientY)){
   e.stopPropagation()
-  modal.close()
+  dismissPanel()
  }
  backdrop=false
 })
@@ -985,7 +1010,9 @@ document.addEventListener('click',e=>{
  lastKind=a
  lastAction=Date.now()}
  switch(a){
- case 'close':modal.close();break
+ case 'close':dismissPanel();break
+ case 'keepIssue':$('#issueExit').remove();$('#issueNote').focus();break
+ case 'discardIssue':modal.close();$('#panel').replaceChildren();break
  case 'skip':state.intro=true;save();modal.close();break
  case 'welcome':welcome(+v);break
  case 'historyReturn':{
