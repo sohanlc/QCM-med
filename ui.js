@@ -667,6 +667,7 @@ function finish(){
  const r=session;if(!r||r.end||!Object.keys(r.answers).length)return toast('Valide au moins une question.')
  if(r.exam){for(const i of Object.keys(r.answers))state.attempts.push({...r.answers[i],id:r.id+':'+i,questionId:r.ids[i]});({seen,errors}=E.analytics(state.attempts))}
  state.activeRun=null;away=null;r.end=C.now();r.drafts={};save();result(r)
+ if(r.personalJ&&membership.personal())$('#planner').onclick(r.personalJ,E.summary(r).grade*5,r.id).catch(()=>toast('Résultat enregistré. Ouvre le planning pour valider ton J.'))
 }
 let drill=null
 modal.addEventListener('close',()=>{if(!modal.open)drill=null})
@@ -1091,6 +1092,7 @@ document.addEventListener('click',e=>{
  const items=cfg.paper?cfg.groups.flat():cfg.repeated?priorityReview(cfg.groups,+$('#count').value,cfg.repeated,seen):E.select(cfg.groups,+$('#count').value,seen)
  if(items.length&&cfg.fromSelection){multi=false;selected.clear()}
  const started=start(items,cfg.exam,cfg.exam?Math.min(600,Math.max(0,+$('#mins').value)):0,cfg.paper)
+ if(started&&cfg.personalJ&&membership.personal()){started.personalJ=cfg.personalJ;save()}
  if(started&&cfg.returnPlanning)planningReturns.set(started.ids,cfg.returnPlanning)
  break}
  case 'focus':focusMode=!focusMode;document.body.classList.toggle('focus',focusMode);b.textContent=focusMode?'Afficher le menu':'Concentration';break

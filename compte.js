@@ -97,7 +97,7 @@ const membership=(()=>{
    if(info.pending){pending();return false}
    if(!info.scope||info.username!==login.username)throw Error()
    admin=info.admin===true
-   login={...login,scope:info.scope,checked:Date.now()}
+   login={...login,privatePlan:admin&&info.privatePlan===true,scope:info.scope,checked:Date.now()}
    await writeAuth(login)
   }catch(err){
    if([401,403].includes(err.status)){await writeAuth(null);form(false);message('Accès expiré ou suspendu. Tes données restent sur cet appareil.');return false}
@@ -135,5 +135,6 @@ const membership=(()=>{
  function settings(){
   return `<section><h2>Mon compte QCMed</h2><p>@${esc(login.username)}</p><p id="cloudStatus">${esc($('#sync').textContent)}</p><div class="tools">${btn('Synchroniser','syncNow','','primary')}${btn('Déconnexion','signOut')}</div><a target="_blank" rel="noopener" href="${accountPortal}/">Gérer mon compte</a>${selectedDB===dbName?btn('Exporter la copie avant inscription','firstCopy','','full'):''}${selectedDB===dbName&&priorCopy?btn('Exporter la première copie','originalCopy','','full'):''}</section>`
  }
- return {isAdmin:()=>admin,select,bind,settings,logout,primary:()=>selectedDB===dbName,scope:()=>login?.scope,token:()=>login?.token}
+ return {personal:()=>login?.privatePlan===true,isAdmin:()=>admin,select,bind,settings,logout,primary:()=>selectedDB===dbName,scope:()=>login?.scope,token:()=>login?.token}
 })()
+

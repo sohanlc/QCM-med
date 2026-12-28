@@ -10,3 +10,5 @@
 }
 @media(max-width:390px){#planner svg,main header .brand img{display:none}}
 #plannerShell::before{display:none}
+
+#plannerShell[open]{animation:none}

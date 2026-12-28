@@ -201,9 +201,25 @@
  shell.addEventListener('cancel',e=>{if(editing){e.preventDefault();render()}})
  window.addEventListener('popstate',()=>{if(shell.open)shell.close()})
  document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden&&shell.open&&!editing&&lastDay!==today()){lastDay=today();render()}
+  if(!window.personalJ&&!document.hidden&&shell.open&&!editing&&lastDay!==today()){lastDay=today();render()}
  })
- trigger.onclick=()=>openPlanner()
+ trigger.onclick=async(resultId,pct,run)=>{
+ if(!membership.personal())return openPlanner()
+ try{
+ if(!readyApp||session||blocked||!membership.scope())return
+ if(!window.personalJ){
+ const module=await import('./ui/index.mjs')
+ const css=await (await fetch('ui/style.css')).text()
+ const seed=await read('local','planningJ:1:'+membership.scope())??await mobileCall('personalPlanning',{token:membership.token(),scope:membership.scope()})
+ if(!membership.personal())return
+ shell.replaceChildren();const fresh=shell.appendChild(document.createElement("div")).attachShadow({mode:"open"})
+ const api={shell,root:fresh,seed,db:()=>db,scope:()=>membership.scope(),read,completed,bank:()=>current(),launch:(cs,id)=>{shell.close();configure(cs);cfg.personalJ=id;const setup=cfg;modal.addEventListener('close',()=>{if(cfg===setup&&!session&&!modal.open)trigger.click()},{once:true})}}
+ window.personalJ=module.mount(api)
+ const sheet=document.createElement('style');sheet.textContent=css;fresh.append(sheet)
+ }
+ if(typeof resultId==="string")await personalJ.result(resultId,pct,run);else await personalJ.open()
+ }catch(e){console.error(e);toast('Planning privé indisponible')}
+}
  async function openPlanner(origin){
   if(!readyApp||session||blocked||!membership.scope())return
   const k='planner:1:'+membership.scope()+':'+state.sem
