@@ -129,3 +129,92 @@ input[type=checkbox]{accent-color:var(--accent);margin-right:8px;min-height:28px
 #list section{padding:12px}
 @media(min-width:760px){.dashboard{display:grid;grid-template-columns:1fr 1fr;gap:24px}.dashboard h2{margin-top:5px}.subjects{grid-template-columns:repeat(3,1fr)}.filters{grid-template-columns:2fr 1fr 1fr}.filters label:first-child{grid-column:auto}.agenda{max-width:760px;margin:auto}.focusCard{padding:22px 22px 10px}.hero{padding:24px}}
 @media(max-width:420px){.schedule{grid-template-columns:repeat(4,1fr)}.subjects{grid-template-columns:1fr}.bigActions .primary{padding:9px 4px}header{margin-bottom:12px}.hero{padding:14px 17px}.focusCard{padding:14px 15px 4px}.headline{font-size:1.19em}.toolsJ button{font-size:.76em;padding:6px}.bars small{font-size:.73em}}
+:host{--sub:light-dark(#435775,#bfd0ef);--ink:light-dark(#122143,#f6f8ff);--edge:light-dark(#d5dfea,#394c68)}
+main{max-width:1280px}
+header strong{color:light-dark(var(--accent),#a1f2de)}
+.dayHeading .line{margin:3px 0 14px}.dayHeading h1{margin:0}
+.limited{background:light-dark(#e2e8ff,#343c71);border:0;color:light-dark(#273693,#e0e6ff);font-size:.84em}
+.hero{background:linear-gradient(112deg,var(--accent),color-mix(in srgb,var(--accent) 50%,#111b55));box-shadow:0 6px 16px #163c671c}
+.ring{background:conic-gradient(#abfbd4 var(--v),#ffffff55 0)}
+.task,.focusCard{border-left:6px solid color-mix(in srgb,var(--tone) 63%,#432d74);background:linear-gradient(112deg,color-mix(in srgb,var(--tone) 14%,var(--paper)),var(--paper) 85%)}
+.taskBody,.headline{background:transparent}
+.task .stage,.focusCard .stage{background:light-dark(#e0e6ff,#334071);color:light-dark(#2d3991,#e3e7ff)}
+.warn{color:light-dark(#ab2b22,#ffac95);font-weight:650}
+.task .circle{border:1px solid var(--edge);background:var(--paper)}
+.task .actions{border-top:1px solid var(--edge);margin-top:8px;justify-content:space-between}
+.task:has(.circle) .actions [data-op=done]{display:none}
+.moment .task:has(.circle) .actions [data-op=done]{display:block}
+.task .actions button,.focusCard .link{font-weight:700}
+.task .actions [data-op=later],.focusCard [data-op=later]{color:var(--sub)}
+.group{font-size:.89em}
+.eyebrow{color:light-dark(var(--accent),#a2ecd8)}
+.toolsJ [data-op=late]{background:light-dark(#ffe8df,#502e36);color:light-dark(#922f11,#ffc9ad);border:0}
+.modes,.pickTask,.durations,.setting,.modes button{display:grid;gap:10px}
+.setting,.modes button{grid-template-columns:38px 1fr 22px;align-items:center;text-align:left;width:100%;padding:14px;font-size:1em}
+.modes button span{display:grid;place-items:center;background:#d3f7ef;color:#075b54;width:38px;height:38px;border-radius:12px}
+.modes button:nth-child(2) span{background:#ffdfbd;color:#8a370b}
+.modes button:nth-child(3) span{background:#e2d9ff;color:#523199}
+.modes button[aria-pressed=true]{border:2px solid light-dark(var(--accent),#85ebce);padding:13px;background:color-mix(in srgb,var(--accent) 10%,var(--paper))}
+.setting{margin:9px 0}
+.setting small,.modes small,.pickTask small{font-weight:450;margin-top:3px}
+.modes+small{margin-top:10px}
+.hours{display:none}
+.durations{grid-template-columns:repeat(3,1fr);margin:16px 0}
+.pickTask{width:100%;margin:7px 0;text-align:left;grid-template-columns:1fr 24px;justify-items:start;gap:4px}
+.pickTask svg{grid-column:2;grid-row:1/4;align-self:center}
+.pickTask strong,.pickTask small{grid-column:1;overflow-wrap:anywhere}
+.swatches{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.swatches label{display:grid;justify-items:center;margin:0;font-size:.81em;cursor:pointer}
+.swatches input[type=radio]{appearance:none;min-height:36px;width:36px;height:36px;border-radius:50%;background:var(--sw);margin:5px}
+.swatches input:checked{outline:2px solid var(--ink);outline-offset:2px;box-shadow:inset 0 0 0 3px white}
+dialog form>button.primary:not([type]){position:sticky;bottom:0;width:100%;box-shadow:0 0 0 5px var(--paper);z-index:2}
+dialog label:has(input[type=checkbox]){min-height:46px;display:flex;align-items:center}
+dialog input[type=checkbox]{flex-shrink:0;width:21px}
+dialog input,dialog select,.filters select,.filters input{font-size:16px}
+button:focus-visible,summary:focus-visible{outline:3px solid light-dark(#375bd0,#f8d765);outline-offset:2px}
+@media(min-width:760px){
+ main{width:calc(100% - 130px);padding-bottom:76px;margin-left:max(110px,calc((100% - 1160px)/2))}
+ nav{top:0;bottom:0;right:auto;width:90px;flex-direction:column;border-right:1px solid var(--edge);gap:10px;justify-content:start;padding:calc(46px + env(safe-area-inset-top)) 5px}
+ nav button,nav button.primary,nav button:first-child{width:100%;flex:none;min-height:70px;font-size:.73rem}
+ nav button.primary{background:color-mix(in srgb,var(--accent) 11%,var(--paper))}
+ .weekSplit,.custom{display:grid;grid-template-columns: minmax(220px,32%) 1fr;gap:22px;align-items:start}
+ .custom{grid-template-columns:1fr 1.1fr}
+ .pickDay{position:sticky;top:15px}
+ .pickDay>.line{gap:4px}.pickDay>.line button{padding:7px;font-size:.8em}
+ .days{grid-template-columns:1fr;gap:6px}
+ .days button{display:grid;grid-template-columns:42px 38px 1fr 60px;align-items:center;padding:8px;text-align:center}
+ .hours{display:block;font-size:.85em}
+ .days .meter{height:7px;grid-column:3;grid-row:1}.days .hours{grid-column:4}
+ .schedule{grid-template-columns:repeat(4,1fr)}
+ #list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+ #list section{margin:0}#list{margin-top:14px}
+ .dashboard{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+ .dashboard>div:first-child{position:sticky;top:12px;align-self:start}
+ .focusCard{padding:15px 14px 5px}
+ .bigActions button{padding:8px 4px}
+ .track{width:clamp(98px,calc((100vw - 245px)/7),160px)}
+ #plus{bottom:30px}
+}
+@media(min-width:1100px){
+ main{width:calc(100% - 252px);margin-left:max(220px,calc((100% - 1080px)/2))}
+ nav{width:192px;padding:70px 14px}
+ nav button,nav button.primary{display:flex;gap:14px;font-size:.93rem;padding:10px 12px;min-height:54px}
+ nav button.primary svg{width:23px;padding:0;background:none}
+ .dashboard,.custom{gap:28px}
+ .schedule{grid-template-columns:repeat(7,1fr)}
+ .track{width:clamp(100px,calc((100vw - 350px)/7),166px)}
+}
+@media(max-width:759px){
+ dialog{max-width:100%;width:100%;margin:auto 0 0;border-radius:23px 23px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom));max-height:91dvh}
+ .task .actions button{font-size:.86em;padding:4px}
+ .actions{gap:3px}
+ .focusCard .link{padding:4px}
+ .days button{padding:6px 0}
+ .toolsJ button{padding:5px}
+ .hero .ring{width:72px}
+}
+@media(max-width:370px){.dayHeading h1{font-size:1.4em}.limited{padding:6px}.limited svg{display:none}.bigActions svg{display:none}.moment{gap:5px;grid-template-columns:2.9em 1fr}}
+#list>h2{grid-column:1/-1}
+.pacePreview{display:block;background:color-mix(in srgb,var(--accent) 12%,var(--paper));border:1px solid var(--edge);padding:16px;border-radius:16px}
+input[type=range]{accent-color:var(--accent);padding:0}
+@media(min-width:760px) and (max-width:920px){.pickDay>.line button{padding:5px;font-size:.74em}.subjects{grid-template-columns:repeat(2,1fr)}.days button{grid-template-columns:35px 32px 1fr 55px}}

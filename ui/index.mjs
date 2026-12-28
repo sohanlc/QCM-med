@@ -17,7 +17,7 @@ export function mount(api){
  function toast(t,allow=false){clearTimeout(timer);q('#notice').innerHTML=esc(t)+(allow?' '+b('undo','Annuler'):'');timer=setTimeout(()=>{undo=null;q('#notice').textContent=''},allow?10000:2600)}
  function pop(title,body,kind='',id=''){
   dlg.innerHTML='<div class="line"><strong>'+title+'</strong>'+b('close','Fermer')+'</div><form data-kind="'+kind+'" data-id="'+esc(id)+'">'+body+'<p class="warn" role="alert"></p>'+(kind?'<button class="primary">Valider</button>':'')+'</form>'
-  if(!dlg.open)dlg.showModal();dlg.scrollTop=0
+  if(!dlg.open)dlg.showModal();dlg.scrollTop=0;dlg.setAttribute('aria-label',dlg.firstChild.innerText.split('Fermer')[0].trim())
  }
  const error=e=>{if(dlg.open)q('[role=alert]').textContent=e.message;else toast(e.message)}
  async function save(fn,msg='Enregistré',allow=true){
@@ -47,13 +47,47 @@ export function mount(api){
  const ratio=(a,b)=>Math.round(a*100/(b||1))
  const meter=(v,shade='var(--accent)')=>'<div class="meter"><i style="width:'+Math.min(100,v)+'%;background:'+shade+'"></i></div>'
  const tag=x=>'<span class="subject" style="background:'+color(x.c)+'">'+esc(x.c.subjectName)+'</span>'
- const stage=x=>'<b class="stage">'+esc(x.stage.name)+'</b>'
+ const stage=x=>'<b class="stage">'+(x.stage.name==='J0'?'Découverte':esc(x.stage.name))+'</b>'
  const pref=()=>s.prefs||{}
  let pending=[],picked,grid=false,expanded=false,firstOpen=true
+ const wide=matchMedia('(min-width: 760px)')
+ wide.addEventListener('change',()=>{if(shell.open&&s)render()})
+ let budget=30
+ const styles=[
+  ['today','Une chose à la fois','Une révision en priorité. La suite reste repliée jusqu’à ce que tu la demandes.'],
+  ['tick','Ma liste du jour','Toutes les révisions d’aujourd’hui, avec les plus urgentes en premier.'],
+  ['week','Ma semaine','L’agenda s’ouvre directement sur le jour en cours. Touche une date pour préparer la suite.']
+ ]
+ function modes(){
+  const u=pref(),current=u.landing===1&&u.weekView!=='Grille horaire'?2:!u.landing?+!u.focus:-1
+  return '<h2>Comment veux-tu commencer ?</h2><div class="modes">'+styles.map(([icon,t,h],i)=>'<button data-op="mode" data-v="'+i+'" aria-pressed="'+(current===i)+'"><span>'+ico(icon)+'</span><div><strong>'+t+'</strong><small>'+h+'</small></div>'+(current===i?ico('tick'):'')+'</button>').join('')+'</div><small>Ce choix change seulement l’affichage. Tes dates et ta progression restent intactes.</small>'
+ }
+ function choose(){
+  const list=d.tasks.filter(x=>!x.projected&&x.len<=budget).sort((a,b)=>a.group-b.group||b.len-a.len)
+  const more=p.active.filter(x=>x.at!==0&&x.len<=budget&&x.due<=n&&!x.report&&!x.manual).sort((a,b)=>a.group-b.group||b.len-a.len)
+  const items=[...list,...more]
+  pop('De combien de temps disposes-tu ?','<div class="durations">'+[15,30,45,60,90,120].map(v=>b('minutes',dur(v),v,v===budget?'primary':'')).join('')+'</div><p>Choisis une révision de '+dur(budget)+' ou moins. Le reste de ta journée reste en place.</p>'+
+    (items.length?items.slice(0,8).map(x=>'<button class="pickTask" data-op="begin" data-v="'+x.id+'">'+tag(x)+'<strong>'+title(x)+'</strong><small>'+esc(x.stage.name)+' · '+dur(x.len)+(x.at===0?' · Aujourd’hui':' · En attente')+'</small>'+ico('play')+'</button>').join(''):'<p class="tip">Aucune révision à faire ne tient dans ce temps. Essaie une durée plus longue.</p>'))
+ }
+ function setting(op,icon,title,sub){
+  return b(op,ico(icon)+'<span><strong>'+title+'</strong><small>'+sub+'</small></span>'+ico('arrow'),'','setting')
+ }
+ function pace(){
+  const m=Math.round(s.settings.margin*100)
+  pop('Mon rythme','<p>Quelle part de ton temps disponible veux-tu consacrer aux révisions ?</p><div class="durations">'+[50,75,100].map(v=>b('paceSet',v+' %',v)).join('')+'</div><label>Part à réserver<input name="pace" type="range" min="0" max="100" step="1" value="'+m+'"></label><output class="pacePreview" aria-live="polite"></output><p>Ce réglage s’applique à tous les jours. Les créneaux, les pauses et les reports manuels restent en place.</p><small>Les révisions trop longues pour tes disponibilités peuvent rester sans créneau.</small>','pace')
+  pacePreview()
+ }
+ function pacePreview(){
+  const v=+q('[name=pace]').value
+  const days=calculerPlan({...s,settings:{...s.settings,margin:v/100}},today,now).days.slice(0,7)
+  const total=days.reduce((a,x)=>a+x.used,0)
+  q('.pacePreview').innerHTML='<b>'+v+' % du temps disponible</b><p>Aujourd’hui · '+dur(days[0].used)+' de révisions</p>'+dur(total)+' sur '+days.length+' jours, à partir d’aujourd’hui'
+  dlg.querySelectorAll('[data-op=paceSet]').forEach(x=>x.classList.toggle('primary',+x.dataset.v===v))
+ }
  function row(x){
   const done=!!x.event
   const when=done?fmt(x.event.doneDate):x.at===null?'Échéance '+fmt(iso(x.due)):(x.at?short(p.days[x.at].date)+' · ':'')+clock(x.start)
-  return '<article class="task" data-task="'+x.id+'"><div class="row">'+(done?'<span class="passed">✓</span>':x.projected?'<span>◌</span>':'<button class="circle" type="button" aria-label="Valider '+esc(x.stage.name)+'" data-op="done" data-v="'+x.id+'">'+ico('tick')+'</button>')+
+  return '<article class="task" style="--tone:'+color(x.c)+'" data-task="'+x.id+'"><div class="row">'+(done?'<span class="passed">✓</span>':x.projected?'<span>◌</span>':'<button class="circle" type="button" aria-label="Valider '+esc(x.stage.name)+'" data-op="done" data-v="'+x.id+'">'+ico('tick')+'</button>')+
   '<button class="taskBody" type="button" data-op="info" data-v="'+x.id+'"><span class="row">'+tag(x)+stage(x)+(x.manual?'📌':'')+'<small>'+when+'</small></span><strong>'+title(x)+'</strong><small>'+dur(x.len)+(x.projected?' · Projection':done?' · Validé':(x.late?' · <span class="warn">+'+x.late+' j</span>':'')+(pref().scores?' · '+x.value.toFixed(1)+'/10':''))+(x.out?' · Hors créneau':'')+'</small></button></div>'+
   (done?b('done','Corriger',x.id,'link'):x.projected?'':'<div class="row actions">'+b('later','Reporter',x.id,'link')+(x.stage.qcm?b('quiz',x.c.links?.length?'QCM':'Lier un QCM',x.id,'link'):'')+b('done','Valider',x.id,'link')+'</div>')+'</article>'
  }
@@ -61,7 +95,7 @@ export function mount(api){
  const future=()=>p.active.filter(x=>x.at>0).sort((a,b)=>a.at-b.at)
  function focus(x){
   const running=s.timer?.id===x.id
-  return '<section class="focusCard" data-task="'+x.id+'"><div class="line"><span class="eyebrow">'+(running?'EN COURS':x.at?'EN AVANCE · '+short(p.days[x.at].date):'À FAIRE EN PREMIER')+'</span>'+stage(x)+'</div><button class="headline" data-op="info" data-v="'+x.id+'">'+title(x)+'</button><div class="row">'+tag(x)+'<small>'+dur(x.len)+(x.late?' · +'+x.late+' j':'')+(x.out?' · Hors créneau':'')+'</small></div><div class="row bigActions">'+
+  return '<section class="focusCard" style="--tone:'+color(x.c)+'" data-task="'+x.id+'"><div class="line"><span class="eyebrow">'+(running?'EN COURS':x.at?'EN AVANCE · '+short(p.days[x.at].date):'À FAIRE EN PREMIER')+'</span>'+stage(x)+'</div><button class="headline" data-op="info" data-v="'+x.id+'">'+title(x)+'</button><div class="row">'+tag(x)+'<small>'+dur(x.len)+(x.late?' · +'+x.late+' j':'')+(x.out?' · Hors créneau':'')+'</small></div><div class="row bigActions">'+
    (running?b('done',ico('tick')+' Terminer',x.id,'primary')+b('stop','Arrêter',x.id):b('begin',ico('play')+' Commencer',x.id,'primary')+b('done','Déjà fait',x.id))+'</div><div class="line">'+(running?'<span id="elapsed"></span>':b('later',ico('clock')+' Reporter',x.id,'link'))+(x.stage.qcm?b('quiz',x.c.links?.length?'Lancer les QCM ›':'Associer les QCM',x.id,'link'):'')+'</div></section>'
  }
  function elapsed(){const el=q('#elapsed');if(el&&s.timer){let t=Math.max(0,Math.floor((Date.now()-s.timer.start)/1000));el.textContent=Math.floor(t/60)+' min '+String(t%60).padStart(2,'0')+' s'}}
@@ -74,10 +108,10 @@ export function mount(api){
   const late=p.off.slice(0,3).map(x=>title(x)+' · '+esc(x.stage.name)+' +'+x.late+' j').join('<br>')
   const extras=next?sorted.filter(x=>x.id!==next.id):[]
   const advice='<details class="advice"><summary>'+esc(p.advice.slice(2).trim())+' · Détail</summary><p>'+dur(d.available)+' disponibles. Avec les retards, la charge totale atteint '+dur(p.demand)+'.</p>'+(load>s.settings.busy&&open.length?'<p>Si besoin, libère du temps en reportant '+(load>1?open:open.slice(0,1)).map(x=>esc(x.label)+' ('+dur(x.end-x.start)+')').join(', ')+'.</p>':'')+(wait.length?wait.length+' J0 repoussés pour garder du temps aux révisions.':'')+'<p>'+p.status+' · '+p.late.length+' retards · '+dur(sum(p.j0))+' de J0 restants</p>'+late+'</details>'
-  return '<div class="dayHeading"><span class="date">'+dayLabel(today)+'</span><h1>Ma journée</h1></div><div class="dashboard"><div><div class="hero"><div><small>Temps restant</small><strong>'+dur(d.used)+'</strong><span>'+d.done.length+' sur '+count+' révisions faites</span></div><div class="ring" style="--v:'+percent+'%"><b>'+percent+' %</b></div></div>'+
+  return '<div class="dayHeading"><span class="date">'+dayLabel(today)+'</span><div class="line"><h1>Ma journée</h1>'+b('minutes',ico('clock')+' Temps limité ?',budget,'limited')+'</div></div><div class="dashboard"><div><div class="hero"><div><small>Temps restant</small><strong>'+dur(d.used)+'</strong><span>'+d.done.length+' sur '+count+' révisions faites</span></div><div class="ring" style="--v:'+percent+'%"><b>'+percent+' %</b></div></div>'+
   (s.sim||!d.vac&&!d.exam?'':'<p>'+(d.exam?'Période d’examen':'Vacances · rythme allégé')+'</p>')+
   (next?focus(next):'<section><h2>'+(!count?'Aucune révision prévue':'Journée terminée')+'</h2><p>Tu peux prendre de l’avance ou ajuster tes disponibilités.</p>'+b('future','Voir la suite')+'</section>')+
-  '<div class="toolsJ">'+b('bonus','＋ Temps'+(s.bonus[today]?' · '+dur(s.bonus[today]):''))+b('late',p.off.length+' retards hors liste')+b('reports','Reports')+'</div>'+
+  '<div class="toolsJ">'+b('bonus','＋ Temps'+(s.bonus[today]?' · '+dur(s.bonus[today]):''))+b('late',p.late.length+' en retard')+b('reports','Reportées')+'</div>'+
   (p.missing.length?b('missing',p.missing.length+' sans créneau ›','','link'):'')+
   (pref().advice!==false?advice:'')+
   (pref().flex!==false&&flex.length?'<details><summary>Activités · '+flex.length+'</summary>'+flex.map(x=>'<p>'+esc(x.label)+' · '+clock(x.start)+' – '+clock(x.end)+'</p><div class="row">'+['Prévue','Faite','Annulée'].map((t,i)=>b('flex',t,x.id+'|'+i,['prevue','faite','annulee'][i]===x.state?'primary':'')).join('')+'</div>').join('')+'</details>':'')+'</div><div>'+
@@ -95,11 +129,14 @@ export function mount(api){
   return save(z=>{event(z,x,date,m||null,len||null,Date.now());if(z.timer?.id===x.id)delete z.timer},late?'⏰ +'+late+' j':'✓ À l’heure')
  }
  function render(){
+  const keep=Array.from(main.querySelectorAll('.custom details'),el=>el.open)
   calc()
+  dlg.style.setProperty('--accent',accents[pref().accent]||accents[0])
   main.style.setProperty('--accent',accents[pref().accent]||accents[0])
   main.dataset.layout=pref().layout||'Confort'
   pending=syncBank(structuredClone(s),api.bank(),realDay()).pending
   main.innerHTML='<header><strong>QCMed · Mes J</strong>'+b('exit',ico('back')+' QCM')+'</header>'+(s.sim?'<div class="tip">Simulation · '+today+' '+clock(now)+' · '+b('live','Date réelle')+'</div>':'')+[home,week,courses,stats,settings][tab]()+(tab===2?b('add',ico('plus'),'','add'):'')+'<nav>'+tabs.map((x,i)=>b('tab',ico(['today','week','book','chart','tune'][i])+x,i,i===tab?'primary':'')).join('')+'</nav>'
+  if(tab===4)main.querySelectorAll('.custom details').forEach((el,i)=>el.open=!!keep[i])
   elapsed();if(tab!==2)return
   q('.add').id='plus';q('#plus').setAttribute('aria-label','Ajouter des cours')
  }
@@ -108,7 +145,7 @@ export function mount(api){
   s=await storeJ.load(api.seed)
   const diff=syncBank(s,api.bank(),realDay())
   if(!s.rev||diff.changed)s=await storeJ.save(s,s.rev)
-  if(firstOpen){tab=pref().landing||0;grid=pref().weekView==='Grille horaire';firstOpen=false}
+  if(firstOpen){tab=s.timer?0:pref().landing||0;grid=pref().weekView==='Grille horaire';firstOpen=false}
   if(diff.added.length)toast(diff.added.length+' nouveaux cours planifiés')
   else if(diff.linked.length)toast(diff.linked.length+' séries reliées aux cours')
   render();if(!shell.open)shell.showModal();notify().catch(error)
@@ -123,8 +160,15 @@ export function mount(api){
  async function action(a,v,el){
   const x=find(v)
   switch(a){
+   case 'minutes':budget=+v;return choose()
+   case 'mode':{
+    expanded=false;grid=false;offset=0;picked=n
+    return save(z=>{z.prefs??={};Object.assign(z.prefs,{landing:+v===2?1:0,weekView:'Agenda',focus:+v===0})},'Écran d’ouverture modifié')
+   }
    case 'close':return dlg.close()
-   case 'exit':return shell.close()
+   case 'pace':return pace()
+   case 'paceSet':q('[name=pace]').value=v;return pacePreview()
+   case 'exit':firstOpen=true;offset=0;picked=null;expanded=false;return shell.close()
    case 'tab':tab=+v;render();shell.scrollTop=0;return
    case 'undo':if(undo)return save(z=>Object.assign(z,undo),'Annulé',false);return
    case 'live':return save(z=>delete z.sim)
@@ -146,6 +190,7 @@ export function mount(api){
  }
  async function submit(f,v){
   const {kind,id}=f.dataset,x=find(id)
+  if(kind==='pace')return save(z=>z.settings.margin=+v.pace/100,'Rythme enregistré')
   if(kind==='done')return validate(x,v.date,+v.level,+v.minutes)
   if(kind==='later'){
    if(v.type==='Date précise'&&!v.date)throw Error('Choisis une date')
@@ -192,6 +237,7 @@ export function mount(api){
   return '<div class="line"><h1>Mes cours</h1>'+b('autos','Automatisation','','link')+'</div><div class="tip">'+(pref().autoAdd===false?'Ajout automatique en pause':'Ajout automatique activé')+' · '+s.courses.filter(c=>!c.archived&&c.links?.length).length+' cours reliés</div><div class="row">'+(pending.length?b('inbox',pending.length+' à vérifier'):'')+b('jump','Cette semaine')+b('bank','Banque')+'</div><div class="filters">'+input('search','Rechercher',search,'search')+select('subject','Matière',['Toutes',...s.subjects.map(x=>x.name)],subject||'Toutes')+select('filter','Afficher',['Tous','En retard','Terminés'],filter)+'</div><div id="list">'+courseList()+'</div>'
  }
  root.addEventListener('input',e=>{
+  if(e.target.name==='pace')return pacePreview()
   if(q('#rows'))preview()
   if(q('#list')&&!dlg.open){search=q('[name=search]').value;subject=q('[name=subject]').value;filter=q('[name=filter]').value;if(subject==='Toutes')subject='';q('#list').innerHTML=courseList()}
  })
@@ -275,13 +321,13 @@ export function mount(api){
   const dates=Array.from({length:7},(_,i)=>base+i)
   const cur=dates.includes(picked)?picked:Math.max(base,n)
   const selected=ext.days[cur-n]
-  return '<div class="line"><h1>Semaine</h1>'+b('grid',grid?'Agenda':'Grille horaire','','link')+'</div>'+(grid?oldWeek().replace('<h1>Planning</h1>',''):
-  '<div class="line">'+b('week','‹ 7 j',-1)+b('week','Aujourd’hui',0)+b('week','7 j ›',1)+'</div><div class="days">'+dates.map((dd,i)=>{
+  return '<div class="line"><h1>Semaine</h1>'+(wide.matches?b('grid',grid?'Agenda':'Grille horaire','','link'):'')+'</div>'+(wide.matches&&grid?oldWeek().replace('<h1>Planning</h1>',''):
+  '<div class="weekSplit"><div class="pickDay"><div class="line">'+b('week','‹ 7 j',-1)+b('week','Aujourd’hui',0)+b('week','7 j ›',1)+'</div><div class="days">'+dates.map((dd,i)=>{
     const a=ext.days[dd-n],pct=a?ratio(a.used,a.cap):0
-    return '<button data-op="pick" data-v="'+dd+'" '+(dd===cur?'aria-current="date"':'')+'><small>'+names[i].slice(0,3)+'</small><b>'+iso(dd).slice(8)+'</b>'+meter(pct,a&&a.used>a.cap?'#ea7942':'var(--accent)')+'</button>'
-  }).join('')+'</div><div class="line"><h2>'+dayLabel(iso(cur))+'</h2><small>'+(selected?dur(selected.used)+' / '+dur(selected.cap):'Passé')+'</small></div>'+
+    return '<button data-op="pick" data-v="'+dd+'" '+(dd===cur?'aria-current="date"':'')+'><small>'+names[i].slice(0,3)+'</small><b>'+iso(dd).slice(8)+'</b><span class="hours">'+(a?dur(a.used):'Passé')+'</span>'+meter(pct,a&&a.used>a.cap?'#ea7942':'var(--accent)')+'</button>'
+  }).join('')+'</div></div><div><div class="line"><h2>'+dayLabel(iso(cur))+'</h2><small>'+(selected?dur(selected.used)+' / '+dur(selected.cap):'Passé')+'</small></div>'+
   (cur-n>=s.settings.horizon?'<small>Projection hors horizon</small>':'')+(selected?meter(ratio(selected.used,selected.cap)):'')+'<div class="agenda">'+
-  (selected?[...selected.tasks.map(x=>[x.start,row(x)]),...selected.breaks.map(([a,b])=>[a,'Pause · '+dur(b-a)]),...selected.fixed.filter(f=>f.state!=='annulee').map(f=>[f.start,esc(f.label)+' · '+dur(f.end-f.start)])].sort((a,b)=>a[0]-b[0]).map(([a,t])=>'<div class="moment"><time>'+clock(a)+'</time><div>'+t+'</div></div>').join('')||'<p>Journée libre</p>':'')+'</div>'+cardsDone(cur))
+  (selected?[...selected.tasks.map(x=>[x.start,row(x)]),...selected.breaks.map(([a,b])=>[a,'Pause · '+dur(b-a)]),...selected.fixed.filter(f=>f.state!=='annulee').map(f=>[f.start,esc(f.label)+' · '+dur(f.end-f.start)])].sort((a,b)=>a[0]-b[0]).map(([a,t])=>'<div class="moment"><time>'+clock(a)+'</time><div>'+t+'</div></div>').join('')||'<p>Journée libre</p>':'')+'</div>'+cardsDone(cur)+'</div></div>')
  }
  function cardsDone(cur){const a=p.done.filter(x=>x.event.doneDate===iso(cur));return a.length?'<h2>Terminées</h2>'+cards(a):''}
  function stats(){
@@ -292,7 +338,7 @@ export function mount(api){
    if(!a.length)return ''
    const finished=a.filter(x=>x.event),v=ratio(finished.length,a.length),m=finished.map(x=>x.event.mastery).filter(Boolean)
    return '<button data-op="bySubject" data-v="'+esc(sub.name)+'"><div class="line">'+tag(a[0])+'<strong>'+v+' %</strong></div>'+meter(v,color(a[0].c))+'<small>'+a.filter(x=>!x.event&&x.late).length+' retards · '+(m.length?'Maîtrise '+(m.reduce((x,y)=>x+y,0)/m.length).toFixed(1)+'/10':'Maîtrise à évaluer')+'</small></button>'
-  }).join('')+'</div><details><summary>Tableaux détaillés</summary>'+oldStats().replace('<h1>Stats</h1>','')+'</details>'
+  }).join('')+'</div>'+(wide.matches?'<details><summary>Tableaux détaillés</summary>'+oldStats().replace('<h1>Stats</h1>','')+'</details>':'')
  }
  const names=['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche']
  const labels={margin:'Capacité utilisée',j0:'Maximum de J0 (min)',cap:'Plafond quotidien (min)',maxPart:'Durée maximum par partie',min:'Minimum par révision',pauseAfter:'Pause après (min)',pause:'Durée de pause',block:'Bloc maximal',vacation:'Capacité en vacances',urgent:'Seuil urgent',soon:'Seuil à faire bientôt',start:'Début de grille',tolerance:'Tolérance J0 (j)',duration:'Durée par défaut',horizon:'Horizon (j)',retention:'Rétention visée',age:'Points d’ancienneté',tau:'Ancienneté (jours)',exam:'Bonus examen',importance:'Bonus importance',mastery:'Bonus maîtrise',reserve:'Réserve urgent / bientôt',fallback:'Départ sans créneau',normal:'Seuil confortable',busy:'Seuil soutenu',critical:'Seuil critique',threshold:'Validation automatique dès (%)'}
@@ -303,28 +349,28 @@ export function mount(api){
  const toMin=v=>+v.slice(0,2)*60+ +v.slice(3)
  const periods=['special','vacations','exams','fixed','subjects','stages']
  function settings(){
-  const titles=['Jours particuliers','Vacances','Examens','Activités fixes','Matières','Étapes']
-  return '<h1>Mon planning</h1><section><h2>À ma façon</h2><p class="quiet">Choisis ce que tu vois et ce que QCMed fait pour toi.</p><div class="row">'+b('profile','Apparence et raccourcis','','primary')+b('autos','Cours automatiques')+'</div></section><h2>Mon rythme</h2><section><div class="line"><strong>Temps disponible</strong>'+b('param','Jour spécial','special|-1','link')+'</div><div class="schedule">'+names.map((a,i)=>b('slots','<b>'+a.slice(0,3)+'</b><small>'+dur(s.slots[i].reduce((t,[l,r])=>t+r-l,0))+'</small>',i)).join('')+'</div>'+b('rest','Libérer aujourd’hui')+' '+b('bonus','Ajouter du temps')+'</section>'+
-  periods.map((k,i)=>'<details><summary>'+titles[i]+' · '+s[k].length+'</summary>'+s[k].map((x,j)=>'<p>'+b('param',esc(x.name||x.date||x.label||x.semester||'Période')+' '+(x.weekday?names[x.weekday-1]+' '+clock(x.start):x.startDate?fmt(x.startDate)+' – '+fmt(x.endDate):''),k+'|'+j)+'</p>').join('')+b('param','＋ Ajouter',k+'|-1')+'</details>').join('')+
-  '<h2>Outils</h2><div class="row">'+b('general','Réglages avancés')+b('simulation','Simulation')+b(s.notify?'mute':'notify',s.notify?'Désactiver les rappels':'Résumé du matin · planning ouvert')+'</div><section><strong>Sauvegarde locale</strong><p>Les modifications restent sur cet appareil.</p>'+b('export','Exporter')+' '+b('import','Restaurer')+'<input type="file" id="json" accept=".json" hidden></section>'
+  const titles=['Exceptions à mes horaires','Vacances','Examens','Activités régulières','Matières et couleurs','Espacement des révisions']
+  return '<h1>Mon planning</h1><div class="custom"><div>'+modes()+'<h2>Personnaliser</h2>'+setting('pace','clock','Mon rythme',Math.round(s.settings.margin*100)+' % du temps disponible · Voir l’effet sur ma semaine')+setting('profile','tune','Affichage et raccourcis','Couleur, taille du texte et actions rapides')+setting('autos','book','Nouveaux cours','Choisis les matières à ajouter et leur durée')+'</div><div><h2>Quand peux-tu réviser ?</h2><section><div class="line"><strong>Ma semaine habituelle</strong>'+b('param','Jour spécial','special|-1','link')+'</div><p class="quiet">Touche un jour pour régler tes horaires ou les copier sur plusieurs jours.</p><div class="schedule">'+names.map((a,i)=>b('slots','<b>'+a.slice(0,3)+'</b><small>'+dur(s.slots[i].reduce((t,[l,r])=>t+r-l,0))+'</small>',i)).join('')+'</div>'+b('rest','Libérer aujourd’hui')+' '+b('bonus','Ajouter du temps')+'</section><h2>Adapter mon programme</h2>'+
+  periods.map((k,i)=>'<details><summary>'+titles[i]+' · '+s[k].length+'</summary><small>'+['Change les horaires pour une date seulement.','Allège ton programme sur une période.','Donne la priorité aux matières à préparer.','Réserve du temps pour les cours, les repas ou le sport.','Choisis une couleur et une importance pour chaque matière.','J0 correspond à la découverte du cours. J2 indique une révision deux jours après le début du cycle.'][i]+'</small>'+s[k].map((x,j)=>'<p>'+b('param',esc(x.name||x.date||x.label||x.semester||'Période')+' '+(x.weekday?names[x.weekday-1]+' '+clock(x.start):x.startDate?fmt(x.startDate)+' – '+fmt(x.endDate):''),k+'|'+j)+'</p>').join('')+b('param','＋ Ajouter',k+'|-1')+'</details>').join('')+
+  '<details><summary>Options avancées et sauvegarde</summary><div class="row">'+b('general','Règles de calcul')+(wide.matches?b('simulation','Simulation'):'')+b(s.notify?'mute':'notify',s.notify?'Désactiver les rappels':'Résumé du matin · planning ouvert')+'</div><section><strong>Sauvegarde locale</strong><p>Les modifications restent sur cet appareil.</p>'+b('export','Exporter')+' '+b('import','Restaurer')+'<input type="file" id="json" accept=".json" hidden></section></details></div></div>'
  }
  const colorsJ=['Sapin','Océan','Myrtille','Framboise','Terre cuite']
  const accents=['#10695e','#245bb2','#6944ac','#a12c65','#a24328']
  const times=['Automatique','30 min','45 min','60 min','90 min','120 min']
  function profile(){
   const u=pref()
-  pop('Mon espace',select('landing','Écran à l’ouverture',tabs.slice(0,4),tabs[u.landing||0])+select('accent','Couleur principale',colorsJ,colorsJ[u.accent||0])+select('layout','Affichage',['Confort','Compact','Grand texte'],u.layout)+select('weekView','Vue de la semaine',['Agenda','Grille horaire'],u.weekView)+check('focus','Afficher une seule priorité à la fois',u.focus)+check('scores','Afficher les scores de priorité',u.scores)+check('advice','Conseil du jour',u.advice!==false)+check('extra','Propositions pour prendre de l’avance',u.extra!==false)+check('flex','Activités flexibles sur l’accueil',u.flex!==false)+check('quick','Valider en un geste avec la coche',u.quick)+'<small>La coche rapide ne donne aucune note de maîtrise. Tu peux annuler pendant 10 secondes.</small>','profile')
+  pop('Mon espace',select('landing','Écran à l’ouverture',tabs.slice(0,4),tabs[u.landing||0])+'<fieldset class="swatches"><legend>Couleur principale</legend>'+colorsJ.map((c,i)=>'<label style="--sw:'+accents[i]+'"><input type="radio" name="accent" value="'+c+'" '+(i===(u.accent||0)?'checked':'')+'><span>'+c+'</span></label>').join('')+'</fieldset>'+select('layout','Affichage',['Confort','Compact','Grand texte'],u.layout)+(wide.matches?select('weekView','Vue de la semaine',['Agenda','Grille horaire'],u.weekView):'')+check('focus','Afficher une seule priorité à la fois',u.focus)+'<details><summary>Contenu de ma journée</summary>'+check('scores','Voir la priorité sur 10',u.scores)+check('advice','Conseil du jour',u.advice!==false)+check('extra','Propositions pour prendre de l’avance',u.extra!==false)+check('flex','Activités flexibles sur l’accueil',u.flex!==false)+'</details>'+check('quick','Valider en un geste avec la coche',u.quick)+'<small>La coche rapide ne donne aucune note de maîtrise. Tu peux annuler pendant 10 secondes.</small>','profile')
  }
  function autos(){
   const u=pref()
-  pop('Cours automatiques',check('autoAdd','Planifier les nouvelles séries de cours',u.autoAdd!==false)+check('useWeek','Dater selon la semaine ISO du cours au lieu de la semaine d’arrivée',u.useWeek)+check('learn','Estimer la durée par matière',u.learn!==false)+'<p class="quiet">Au moins trois cours saisis dans la matière permettent de reprendre leur durée médiane. Sinon, la durée par défaut est utilisée. Les annales et les cours hors examen sont exclus.</p>'+num('duration','Durée par défaut en minutes',s.settings.duration)+'<h2>Matières à suivre</h2>'+s.subjects.map((sub,i)=>'<div class="line">'+check('sub'+i,esc(sub.name),!u.excluded?.includes(sub.name))+select('time'+i,'Durée',times,u.durations?.[sub.name]?u.durations[sub.name]+' min':times[0])+'</div>').join(''),'autos')
+  pop('Cours automatiques',check('autoAdd','Planifier les nouvelles séries de cours',u.autoAdd!==false)+check('useWeek','Utiliser la semaine du cours, même si elle est passée',u.useWeek)+check('learn','Estimer la durée par matière',u.learn!==false)+'<p class="quiet">Par défaut, un nouveau cours commence le jeudi de sa semaine d’arrivée. Après trois cours saisis dans la même matière, QCMed peut estimer la durée des suivants. Les annales et les cours hors examen sont exclus.</p>'+num('duration','Durée par défaut en minutes',s.settings.duration)+'<details><summary>Choisir les matières et les durées</summary>'+s.subjects.map((sub,i)=>'<div class="line">'+check('sub'+i,esc(sub.name),!u.excluded?.includes(sub.name))+select('time'+i,'Durée',times,u.durations?.[sub.name]?u.durations[sub.name]+' min':times[0])+'</div>').join('')+'</details>','autos')
  }
  function personalise(kind,v){
   return save(z=>{
    z.prefs??={}
    const u=z.prefs
    if(kind==='profile'){
-    Object.assign(u,{landing:tabs.indexOf(v.landing),accent:colorsJ.indexOf(v.accent),layout:v.layout,weekView:v.weekView})
+    Object.assign(u,{landing:tabs.indexOf(v.landing),accent:colorsJ.indexOf(v.accent),layout:v.layout,weekView:v.weekView||u.weekView||'Agenda'})
     for(const k of ['focus','scores','advice','flex','extra','quick'])u[k]=!!v[k]
     grid=u.weekView==='Grille horaire';expanded=false
    }else{
@@ -374,7 +420,7 @@ export function mount(api){
    return Array.isArray(val)?val.map((x,i)=>num(k+i,t+' · '+(i+1),x)).join(''):['start','fallback'].includes(k)?time(k,t,val):num(k,t+(['margin','vacation','retention','normal','busy','critical'].includes(k)?' (fraction de 1)':''),val)
   }).join('')+check('auto','Validation automatique après QCM',s.settings.auto)+check('catchup','Proposer un rattrapage si maîtrise ≤ 3',s.settings.catchup),'general')
   if(a==='simulation')return pop('Simulation',input('date','Jour',today,'date','required')+time('time','Heure',now)+'<p>Les validations restent enregistrées.</p>','sim')
-  if(a==='slots')return pop(names[v],check('yes','Autoriser les J0',s.allowed[v])+ranges(s.slots[v])+'<details><summary>Copier sur d’autres jours</summary>'+names.map((a,i)=>+v===i?'':check('copy'+i,a,false)).join('')+'</details>','slots',v)
+  if(a==='slots')return pop(names[v],check('yes','Commencer de nouveaux cours ce jour-là',s.allowed[v])+ranges(s.slots[v])+'<details><summary>Copier sur d’autres jours</summary>'+names.map((a,i)=>+v===i?'':check('copy'+i,a,false)).join('')+'</details>','slots',v)
   if(a==='export'){
    const link=document.createElement('a')
    link.href=URL.createObjectURL(new Blob([JSON.stringify(s)],{type:'application/json'}));link.download='Mes-J-'+today+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);return
