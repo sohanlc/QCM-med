@@ -25,6 +25,12 @@ function mockPanel(c){
 function reportOrder(q){
  return session?.ids[session.i]===q.id?session.orders[session.i]:q.propositions.map(p=>p.id)
 }
+function reportStatus(report){
+ return accountSync.reportConfirmed(report)?'Envoi confirmé':'Envoi non confirmé'
+}
+function reportBadge(report){
+ return `<span class="pill" data-report-question="${esc(report.id)}" aria-live="polite">${reportStatus(report)}</span>`
+}
 function reportPanel(id){
  const q=byId.get(id)
  if(!q)return toast('Question indisponible')
@@ -34,7 +40,7 @@ function reportPanel(id){
  <label>Élément concerné<select id="issueItem" aria-describedby="issuePreview"><option value="">Question entière</option>${order.map((key,i)=>`<option value="${esc(key)}" ${report?.item===key?'selected':''}>${'ABCDE'[i]} · ${esc(q.propositions.find(p=>p.id===key).texte)}</option>`).join('')}</select></label>
  <div id="issuePreview" role="status" aria-atomic="true"></div>
  <label>Précision facultative<textarea maxlength="800" rows="4" id="issueNote" placeholder="Indique le passage à vérifier.">${esc(report?.note)}</textarea></label>
- ${report?'<small>Enregistrer remplacera le signalement de cette question sur cet appareil.</small>':''}
+ ${report?'<p>Version enregistrée · '+reportBadge(report)+'</p><small>Enregistrer remplacera le signalement de cette question sur cet appareil.</small>':''}
  <small>Après enregistrement sur cet appareil, QCMed tentera de transmettre le signalement à l’administrateur lors de la synchronisation. N’inclus aucune donnée personnelle ou médicale.</small>
  <small id="issueStatus" role="status"></small>
  ${btn('Enregistrer le signalement','saveIssue',id,'primary full')}${report?btn('Retirer de cet appareil','resolve',id,'full'):''}`)
@@ -49,9 +55,18 @@ function reportPanel(id){
  select.addEventListener('change',previewItem)
  previewItem()
 }
+document.addEventListener('qcmed:reportsConfirmed',()=>{
+ if(!modal.open)return
+ for(const badge of modal.querySelectorAll('[data-report-question]')){
+  const report=state.reports?.find(x=>x.id===badge.dataset.reportQuestion)
+  if(!report)continue
+  const label=reportStatus(report)
+  if(badge.textContent!==label)badge.textContent=label
+ }
+})
 function showReports(){
  const a=state.reports||[]
- pop('Mes signalements',a.length?btn('Exporter les signalements','exportIssues','','full')+a.map(x=>btn(`<div><b>${esc(x.type)}${x.item?' · '+esc(byId.get(x.id)?.propositions.find(p=>p.id===x.item)?.texte):''} · ${esc(byId.get(x.id)?.cours)}</b><small>${esc(byId.get(x.id)?.enonce)}<br>${esc(x.note)}</small></div>›`,'report',x.id,'row')).join(''):'Aucun signalement enregistré sur cet appareil.')
+ pop('Mes signalements',a.length?'<p>« Envoi confirmé » indique que le serveur a accepté cette version depuis l’ouverture de la page. Après un rechargement, la confirmation attend la prochaine synchronisation.</p>'+btn('Exporter les signalements','exportIssues','','full')+a.map(x=>btn(`<div>${reportBadge(x)}<br><b>${esc(x.type)}${x.item?' · '+esc(byId.get(x.id)?.propositions.find(p=>p.id===x.item)?.texte):''} · ${esc(byId.get(x.id)?.cours)}</b><small>${esc(byId.get(x.id)?.enonce)}<br>${esc(x.note)}</small></div>›`,'report',x.id,'row')).join(''):'Aucun signalement enregistré sur cet appareil.')
 }
 function fileJSON(name,data){
  const el=document.createElement('a')

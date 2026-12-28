@@ -28,12 +28,20 @@ const accountSync=(()=>{
   }
   return out
  }
+ function reportPayload(x){
+  const category=/^[A-E]$/.test(x.item||'')?String(x.type).slice(0,55)+' · item source '+x.item:x.type
+  return {question:x.id,category,note:x.note,revision:x.revision||'ancienne version'}
+ }
+ function reportConfirmed(report){
+  return reportsSent.has(JSON.stringify(reportPayload(report)))
+ }
  async function push(s){
-  const notes=(s.reports||[]).map(x=>({question:x.id,category:/^[A-E]$/.test(x.item||'')?String(x.type).slice(0,55)+' · item source '+x.item:x.type,note:x.note,revision:x.revision||'ancienne version'})).filter(x=>!reportsSent.has(JSON.stringify(x)))
+  const notes=(s.reports||[]).map(reportPayload).filter(x=>!reportsSent.has(JSON.stringify(x)))
   while(notes.length){
    const batch=notes.splice(0,30)
    if(!(await api('reports',batch)).ok)throw Error()
    batch.forEach(x=>reportsSent.add(JSON.stringify(x)))
+   document.dispatchEvent(new Event('qcmed:reportsConfirmed'))
   }
   const changes=entries(s).filter(x=>x.stamp>(remote.get(x.kind+':'+x.entry)?.stamp||0))
   while(changes.length){
@@ -85,6 +93,6 @@ const accountSync=(()=>{
  window.addEventListener('online',()=>sync())
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  setInterval(()=>{if(!document.hidden&&!session)sync()},120000)
- return {schedule,sync}
+ return {schedule,sync,reportConfirmed}
 })()
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
