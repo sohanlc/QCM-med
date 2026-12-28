@@ -14,14 +14,15 @@ export function restore(raw){
  const p=s.settings
  if(!Number.isInteger(s.rev)||!s.stages.length||!(p.retention>0&&p.retention<1)||!Number.isInteger(p.horizon)||p.horizon<1||p.maxPart<1||p.tau<=0||p.margin<0||p.margin>1)fail()
  for(const k in settings)if(typeof settings[k]==='number'&&(!Number.isFinite(p[k])||p[k]<0))fail()
- for(const a of s.stages)if(!a.name||!Number.isInteger(a.gapFromPrev)||a.gapFromPrev<0||!Number.isInteger(a.minSpacing)||a.minSpacing<0||a.reductionPct<0||a.reductionPct>100)fail()
+ for(const c of s.courses)if(c.cycle&&(!Array.isArray(c.cycle)||!c.cycle.length))fail()
+ for(const a of [...s.stages,...s.courses.flatMap(c=>c.cycle||[])])if((a.reference&&(!(a.reference>0)||!(a.target>0)||a.target>a.reference))||!a.name||!Number.isInteger(a.gapFromPrev)||a.gapFromPrev<0||!Number.isInteger(a.minSpacing)||a.minSpacing<0||a.reductionPct<0||a.reductionPct>100)fail()
  const ids=new Map()
  for(const c of s.courses){
   if(!Number.isSafeInteger(c.id)||ids.has(c.id)||!valid(c.addedDate)||!c.title||!Number.isSafeInteger(c.durationMinutes)||c.durationMinutes<1)fail()
   ids.set(c.id,c)
  }
  for(const x of [...s.events,...s.reports]){
-  if(!ids.has(x.courseId)||!Number.isInteger(x.partIndex)||x.partIndex<1||!Number.isInteger(x.stageIndex)||!s.stages[x.stageIndex]||!valid(x.doneDate||x.createdDate)||x.targetDate&&!valid(x.targetDate)||x.mastery!=null&&!(x.mastery>=1&&x.mastery<=10))fail()
+  if(!ids.has(x.courseId)||!Number.isInteger(x.partIndex)||x.partIndex<1||!Number.isInteger(x.stageIndex)||!(ids.get(x.courseId).cycle||s.stages)[x.stageIndex]||!valid(x.doneDate||x.createdDate)||x.targetDate&&!valid(x.targetDate)||x.mastery!=null&&!(x.mastery>=1&&x.mastery<=10))fail()
  }
  if(s.slots.length!==7)fail()
  for(const ranges of [...s.slots,...s.special.map(x=>x.slots)]){

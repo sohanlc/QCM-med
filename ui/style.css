@@ -243,3 +243,29 @@ form:has([name=whole]:checked) .hoursEdit{display:none}
 @media(max-width:600px){.guide{margin-top:24px}.calActions button{font-size:.84em}}
 button.primary:not(nav button):hover,.guide button.primary{color:white;background:var(--accent)}
 button.primary:not(nav button):active{filter:brightness(.88)}
+.guide.journey{max-width:680px;margin-top:24px;padding-bottom:48px}
+.journey h1{font-size:clamp(1.42rem,4vw,1.9rem);margin-bottom:12px;outline:none}
+.journey p{line-height:1.55}
+.journey button[data-op=presetJ],.journey button[data-op=goalJ]{display:block;width:100%;text-align:left;padding:14px 16px;margin:9px 0}
+.journey button small{display:block;font-weight:450;margin-top:5px}
+.journey .primary small{color:white}
+.journey .meter{margin:12px 0 20px}
+.journey .tip{line-height:1.5;padding:16px}
+.journey .row{align-items:center}
+.journey input,.journey select{font-size:16px}
+.journey .summaryChoice>span:last-child{font-size:.84em;color:var(--sub)}
+.journey .summaryChoice span:first-child{flex:1}
+.journey .summaryChoice small{color:var(--sub)}
+.journey .slotJ label{min-width:0}
+.journey .slotJ input{padding:7px 2px}
+.jLine{display:grid;grid-template-columns:1fr 2fr 1fr;align-items:center;gap:12px;padding:7px;border-bottom:1px solid var(--edge)}
+.jLine label,.jLine select{margin:0}
+.jLine input{width:24px;height:24px;justify-self:center}
+.jLine>*:last-child{text-align:center}
+.jBank{max-height:34dvh;overflow:auto;background:var(--paper);border:1px solid var(--edge);padding:0 12px;border-radius:16px;margin-top:10px;overscroll-behavior:contain}
+.jBank label{min-height:44px;border-bottom:1px solid var(--edge);padding-bottom:8px;overflow-wrap:anywhere}
+.jBank label[hidden]{display:none!important}
+.journey label:has(input:checked){color:var(--ink)}
+.journey [role=alert]:empty{display:none}
+.journey .go{margin-top:20px}
+@media(min-width:950px){.journey .jBank{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}}

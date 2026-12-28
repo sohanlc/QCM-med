@@ -11,13 +11,13 @@ export function duration(raw,p=settings){
  return v
 }
 export function split(d,p=settings){let n=Math.ceil(d/p.maxPart);return Array(n).fill(up(d/n))}
-export const minutes=(d,s,p=settings)=>Math.max(p.min,up(d*(100-s.reductionPct)/100))
-export function dues(added,done,today,S=stages){
+export const minutes=(d,s,p=settings)=>Math.max(p.min,up(s.reference?d*s.target/s.reference:d*(100-s.reductionPct)/100))
+export function dues(added,done,today,S=stages,delay){
  let a=done[0]??added,c=0,r=[added]
  for(let i=1;i<S.length;i++){
   const s=S[i],prev=done[i-1]??Math.max(r[i-1],today)
   c+=s.gapFromPrev
-  r.push(Math.max(prev+s.minSpacing,Math.round((a+c+prev+s.gapFromPrev)/2)))
+  r.push(Math.max(prev+s.minSpacing,delay==='shift'?prev+s.gapFromPrev:delay==='target'?a+c:Math.round((a+c+prev+s.gapFromPrev)/2)))
  }
  return r
 }
@@ -65,17 +65,18 @@ function agenda(d,p){
  }
 }
 export function calculerPlan(s,date,now){
- const p={...settings,...s.settings},S=s.stages||stages,n=day(date),days=[],all=[],done=[],invalid=[]
+ const p={...settings,...s.settings},n=day(date),days=[],all=[],done=[],invalid=[]
  const events=new Map(),reports=new Map(),subjects=new Map((s.subjects||[]).map(x=>[x.name,x]))
  for(const e of s.events||[]){const k=key(e);if(!events.has(k)||e.createdAt>=events.get(k).createdAt)events.set(k,e)}
  for(const r of s.reports||[])reports.set(key(r),r)
  for(const c of s.courses){
   if(c.archived)continue
+  const S=c.cycle||s.stages||stages
   if(!(c.durationMinutes>0)||!Number.isInteger(day(c.addedDate))){invalid.push(c);continue}
   const sub=subjects.get(c.subjectName),exam=s.exams?.some(x=>contains(date,x)&&(x.semester==='Tous'||sub?.semester==='Tous'||sub?.semester===x.semester))
   split(c.durationMinutes,p).forEach((len,j)=>{
    const partIndex=j+1,base=c.id+'.'+partIndex+'.',h=S.map((_,i)=>events.get(base+i)),active=h.findIndex(x=>!x)
-   const due=dues(day(c.addedDate),h.map(e=>e?day(e.doneDate):null),n,S)
+   const due=dues(day(c.addedDate),h.map(e=>e?day(e.doneDate):null),n,S,s.prefs?.delay)
    S.forEach((stage,i)=>{
     const task={courseId:c.id,partIndex,stageIndex:i,id:base+i,c,stage,due:due[i],len:minutes(len,stage,p)}
     if(h[i]){done.push({...task,event:h[i],len:h[i].actualMinutes||task.len,late:Math.max(0,day(h[i].doneDate)-due[i]-(i?0:p.tolerance))});return}
@@ -93,14 +94,25 @@ export function calculerPlan(s,date,now){
  for(let i=0;i<p.horizon;i++){const d=iso(n+i);days.push(capacity(s,n+i,i?0:now,log.get(d)||[],p))}
  all.sort(compare)
  for(const x of all)if(x.reservable&&days[x.first])days[x.first].reserve+=x.len*(p.reserve[x.group]||0)
- const missing=[]
- for(const x of all){
+ const missing=[],ordered=s.prefs?.guideJ===2
+ const order=ordered?[...all].sort((a,b)=>+a.projected-+b.projected||(a.projected?a.stageIndex-b.stageIndex:0)||compare(a,b)):all
+ const previous=new Map(),origins=new Map()
+ for(const x of order){
+  const k=x.courseId+'.'+x.partIndex
+  if(ordered&&x.projected){
+   const prev=previous.get(k)
+   if(!prev||prev.at==null)continue
+   const offset=(origins.get(k)||0)+x.stage.gapFromPrev
+   if(!prev.stageIndex||origins.has(k))origins.set(k,offset+(!prev.stageIndex?prev.at:0))
+   x.first=Math.max(x.first,prev.at+Math.max(1,x.stage.minSpacing),s.prefs.delay==='shift'?prev.at+x.stage.gapFromPrev:origins.get(k)||0)
+  }
+  previous.set(k,x)
   if(x.first>=days.length)continue
   if(x.reservable)days[x.first].reserve-=x.len*(p.reserve[x.group]||0)
   for(let i=x.first;i<days.length;i++){
    const d=days[i],left=d.cap-d.used-x.len
    if(!x.manual&&(left<0||!x.stageIndex&&(d.newTime+x.len>d.j0||!x.late&&left<d.reserve)))continue
-   if(d.busy.length||s.prefs?.fresh){
+   if(d.busy.length||s.prefs?.fresh||ordered){
     const trial={...d,breaks:[],tasks:[...d.tasks,x].map(y=>({...y}))}
     agenda(trial,p)
     const last=trial.tasks.at(-1)

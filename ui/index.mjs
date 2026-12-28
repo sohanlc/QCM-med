@@ -121,108 +121,270 @@ export function mount(api){
   return save(z=>{event(z,x,date,m||null,len||null,Date.now());if(z.timer?.id===x.id)delete z.timer},late?'⏰ +'+late+' j':'✓ À l’heure')
  }
  let setup=null
- const goals=[['Une chose à la fois','Je veux savoir quoi faire maintenant.'],['Ma journée','Je préfère choisir parmi les tâches du jour.'],['Ma semaine','Je veux anticiper les jours chargés.']]
- const methods=[['Révisions espacées','Je revois un cours après 2, 7, 15 jours, puis plus rarement.'],['Chaque semaine','Je reprends chaque cours tous les 7 jours.'],['Une seule fois','Je planifie une séance sans rappels automatiques.']]
- const weekDays=['Lu','Ma','Me','Je','Ve','Sa','Di']
- function startGuide(blank=false){
-  setup={step:1,blank,goal:null,method:null,days:[0,1,2,3,4],start:1080,len:120,keep:!blank,auto:blank||pref().autoAdd!==false}
-  render();shell.scrollTop=0
+ const topics=['Mes jours de rappel','Mes séances','Ma semaine','Mes contraintes','Mes cours','Mon quotidien','Vérification']
+ const timelines=[[0,1,3,7,14,30],[0,2,7,15,30,45,60,75,90],[0,1,3,5,7,10,14]]
+ const dayNames=['Lun','Mar','Mer','Jeu','Ven','Sam','Dim']
+ const draftKey=()=> 'qcmed.j.guide2.'+api.scope()
+ function remember(){
+  try{if(setup?.step)sessionStorage.setItem(draftKey(),JSON.stringify({...setup,rev:s.rev}));else sessionStorage.removeItem(draftKey())}catch{}
+ }
+ function resumeGuide(){
+  try{const g=JSON.parse(sessionStorage.getItem(draftKey()));if(g?.rev===s.rev&&g.step>=1&&g.step<=7)return g}catch{}
+  return null
  }
  function emptyPlan(){
   return restore({version:1,courses:[],subjects:[],events:[],reports:[],fixed:[],scores:[],processed:api.bank().map(x=>x.id),prefs:{fresh:true}})
  }
- function applyGuide(z){
-  const g=setup
+ function startGuide(blank=false){
+  const z=blank?emptyPlan():s,u=z.prefs||{},existing=!blank&&z.stages.length>1&&z.stages.every(x=>/^J\d+$/.test(x.name))
+  const days=existing?z.stages.map(x=>+x.name.slice(1)):timelines[0].slice()
+  const length=z.settings.duration
+  setup={blank,step:1,days,minutes:existing?z.stages.map(a=>Math.max(z.settings.min,Math.ceil(length*(100-a.reductionPct)/500)*5)):days.map((_,i)=>[60,45,35,30,25,20][i]),quiz:existing?z.stages.map(a=>a.qcm):days.map((_,i)=>i>0),
+   slots:blank?names.map((_,i)=>i<5?[[1080,1200]]:[]):structuredClone(z.slots),allowed:z.allowed.slice(),events:[],exam:'',start:today,chosen:[],manual:'',subject:'',auto:u.autoAdd!==false,goal:u.landing===1?2:u.focus?0:1,quick:!!u.quick,after:z.settings.auto?'auto':'ask',threshold:z.settings.threshold,pause:z.settings.pause,block:z.settings.pauseAfter,limit:z.settings.j0,keep:existing,delay:u.delay||'target',skip:false}
+  if(!existing)resetDays(setup.days)
+  showStep()
+ }
+ function resetDays(days){
+  const g=setup,len=g.minutes[0]||60
+  g.days=days.slice()
+  g.minutes=days.map((_,i)=>Math.min(len,Math.max(20,Math.round(len*[1,.75,.6,.5,.4,.35,.3,.25,.25][Math.min(i,8)]/5)*5)))
+  g.quiz=days.map((_,i)=>i>0);g.keep=false
+ }
+ function showStep(top=true){
+  remember();render()
+  if(top){shell.scrollTop=0;q('.guide h1')?.focus({preventScroll:true})}
+ }
+ const cycleText=g=>g.days.map(x=>'J'+x).join(' → ')
+ const gBtn=(t,val,active,op='choiceJ')=>'<button type="button" class="'+(active?'primary':'')+'" aria-pressed="'+active+'" data-op="'+op+'" data-v="'+esc(val)+'">'+t+'</button>'
+ const gOpt=(name,title,items,sel)=>'<label>'+title+'<select aria-label="'+esc(title||'Durée J'+setup.days[+name.slice(3)])+'" name="'+name+'">'+items.map(([v,t])=>'<option value="'+esc(v)+'" '+(String(v)===String(sel)?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select></label>'
+ const mins=(name,title,value,options)=>gOpt(name,title,[...new Set([...options,value])].sort((a,b)=>a-b).map(v=>[v,v?dur(v):'Aucune']),value)
+ const gTime=(k,v)=>time(k,'',v===1440?0:v<0?null:v).replace('<input','<input aria-label="'+(k[0]==='a'?'Début ':'Fin ')+dayNames[k[1]]+' '+(+k[2]+1)+'"')
+ const selectedBank=()=>api.bank().filter(eligible).filter(a=>setup.blank||!s.courses.some(c=>c.links?.includes(a.id)))
+ const known=z=>new Set([...z.events,...z.reports,...z.scores].map(e=>e.courseId))
+ function buildPlan(){
+  const g=setup,z=g.blank?emptyPlan():structuredClone(s),old=known(z)
   z.prefs??={}
-  Object.assign(z.prefs,{guided:true,focus:g.goal===0,landing:g.goal===2?1:0,weekView:'Agenda',autoAdd:g.auto,scores:false,method:g.method})
+  Object.assign(z.prefs,{guided:true,guideJ:2,delay:g.delay,focus:g.goal===0,landing:g.goal===2?1:0,weekView:'Agenda',quick:g.quick,autoAdd:g.auto,scores:false,method:0})
+  z.slots=structuredClone(g.slots);z.allowed=g.allowed.slice()
+  z.fixed.push(...g.events)
+  if(g.exam&&!z.exams.some(e=>e.startDate===g.exam))z.exams.push({startDate:g.exam,endDate:g.exam,semester:'Tous'})
+  const maxSlot=Math.max(...g.slots.flat().map(([a,b])=>Math.floor((b-a)/5)*5),5)
+  Object.assign(z.settings,{duration:g.minutes[0],j0:g.limit,pause:g.pause,pauseAfter:g.block,block:g.block,auto:g.after==='auto',threshold:g.threshold})
+  if(g.blank||!z.courses.length)Object.assign(z.settings,{maxPart:Math.min(120,maxSlot),margin:1,min:Math.min(20,...g.minutes)})
   if(!g.keep){
-   z.slots=names.map((_,i)=>g.days.includes(i)?[[g.start,g.start+g.len]]:[])
-   z.allowed=z.slots.map(a=>!!a.length)
-   Object.assign(z.settings,{margin:1,cap:g.len,j0:g.len,pauseAfter:90,pause:10,block:120})
-   if(!z.courses.length){z.settings.maxPart=Math.min(120,g.len);z.settings.duration=Math.min(60,g.len)}
-  }
-  if(!z.courses.length&&g.method!==null){
-   z.stages=structuredClone(defaultStages)
-   if(g.method===2)z.stages=z.stages.slice(0,1)
-  }
-  if(g.method!==null){
-   if(g.method!==2&&z.stages.length===1)z.stages=structuredClone(defaultStages)
-   z.stages.forEach((stage,i)=>{
-    if(g.method===1&&!i)stage.name='Découverte'
-    if(g.method===1&&i)Object.assign(stage,{gapFromPrev:7,minSpacing:7,name:'Semaine '+(i+1)})
-    if(g.method===0&&defaultStages[i])Object.assign(stage,defaultStages[i])
-    if(g.method===2){stage.qcm=true;stage.name='Séance'}
+   for(const c of z.courses)if(old.has(c.id)&&!c.cycle&&z.stages.length>1)c.cycle=structuredClone(z.stages)
+   z.stages=g.days.map((d,i)=>{
+    const gap=i?d-g.days[i-1]:0
+    return {...defaultStages[Math.min(i,8)],index:i,name:'J'+d,gapFromPrev:gap,minSpacing:Math.max(i?1:0,Math.round(.8*gap)),qcm:g.quiz[i],reductionPct:100*(1-g.minutes[i]/g.minutes[0]),reference:g.minutes[0],target:g.minutes[i]}
    })
+   z.settings.min=Math.min(z.settings.min,...g.minutes)
   }
+  for(const a of selectedBank().filter(x=>g.chosen.includes(x.id))){
+   addFromBank(z,a,day(g.start));const c=z.courses.at(-1);c.addedDate=g.start;c.durationMinutes=g.minutes[0]
+   z.processed=[...new Set([...(z.processed||[]),a.id])]
+  }
+  if(g.manual.trim()){
+   const sub=g.subject.trim()||'Autre'
+   if(!z.subjects.some(x=>x.name===sub))z.subjects.push({name:sub,colorName:'Menthe',importance:1,semester:''})
+   z.courses.push({id:z.courses.reduce((r,c)=>Math.max(c.id,r),0)+1,title:g.manual.trim(),subjectName:sub,durationMinutes:g.minutes[0],addedDate:g.start})
+  }
+  if(!g.blank)syncBank(z,api.bank(),realDay())
+  return z
  }
  function guideView(){
   const g=setup,k=g.step
-  const head='<header><strong>QCMed · Planning</strong>'+b('exit','Retour aux QCM')+'</header><div class="guide">'
-  const choice=(v,t,h,icon)=>b('gChoice',ico(icon)+'<span><strong>'+esc(t)+'</strong><small>'+esc(h)+'</small></span>'+ico('arrow'),v,'setting')
-  if(!k)return head+'<div class="welcome">'+ico('week')+'<h1>Ton planning, à ta façon</h1><p>Trois questions pour organiser tes révisions. Tu pourras tout revoir avant de commencer.</p></div>'+
-   (s.courses.length?choice('keep','Garder mon planning','Reprendre mes cours et mes horaires actuels.','tick'):'')+
-   choice('blank','Créer mon planning',s.courses.length?'Partir de zéro et garder mon ancien planning à part.':'Commencer sans aucun cours prérempli.','plus')+
-   (s.courses.length?choice('edit','Adapter mon planning actuel','Revoir mon organisation en conservant mes cours.','tune'):'')+'</div>'
-  let body='<small>'+(k===4?'Aperçu':'Question '+k+' sur 3')+'</small>'+meter(Math.min(100,k*100/3))
-  if(k<=2){
-   const list=k===1?goals:methods
-   body+='<h1>'+(k===1?'Que veux-tu voir en premier ?':'Comment veux-tu revoir tes cours ?')+'</h1>'
-   if(k===2&&!g.blank&&s.courses.length)body+=choice('same','Garder ma méthode','Mes révisions en cours suivent leur rythme actuel.','tick')
-   body+=list.map(([t,h],i)=>i===2&&k===2&&!g.blank&&s.courses.length?'':choice(i,t,h,(k===1?['today','tick','week']:['chart','week','tick'])[i])).join('')
+  const head='<header><strong>QCMed · Mes J</strong>'+b('exit','Retour aux QCM')+'</header><div class="guide journey">'
+  if(!k)return head+'<div class="welcome">'+ico('week')+'<h1>Construisons ta méthode des J</h1><p>Prévois 5 à 10 minutes. On va choisir quand revoir tes cours, trouver de vrais créneaux et préparer ta première semaine.</p></div><p>Tu pourras revenir sur chaque choix avant de valider. Si tu hésites, pars des exemples proposés.</p>'+
+   (s.courses.length?setting('guide','tune','Adapter mon planning','Je garde mes cours, mes validations et mes rendez-vous.'):'')+
+   (!s.previous?setting('newPlan','plus','Créer mon planning',s.courses.length?'Je pars de zéro. Mon ancien planning reste accessible.':'Je choisis mes premiers cours avec le guide.'):'')+
+   (s.courses.length?b('gChoice','Garder mon planning tel quel','keep','link'):'')+'</div>'
+  let body='<div class="line"><strong>'+topics[k-1]+'</strong><small>Étape '+k+' sur 7</small></div>'+meter(100*k/7)
+  const intro=(t,h)=>'<h1 tabindex="-1">'+t+'</h1><p>'+h+'</p>'
+  const tip=t=>'<div class="tip">'+t+'</div>'
+  const edit=(i,t)=>b('gBack','<span><strong>'+topics[i-1]+'</strong><small>'+t+'</small></span><span>Modifier</span>',i,'summaryChoice')
+  if(k===1){
+   body+=intro('Quand veux-tu revoir un cours ?','J0 est le jour où tu apprends le cours pour la première fois. J3 signifie trois jours après J0. Tu comptes toujours depuis J0, même si tu as révisé à J1.')+
+   '<h2>Choisis un point de départ</h2>'+timelines.map((a,i)=>gBtn('<strong>'+['Sur un mois','Sur le semestre','Sur deux semaines'][i]+'</strong><small>'+cycleText({days:a})+'</small>',i,a.join()===g.days.join(),'presetJ')).join('')+
+   '<h2>Adapte tes rappels</h2><p>Retire un J en le touchant ou ajoute le jour de ton choix. J0 reste le point de départ.</p><div class="row"><strong>J0</strong>'+g.days.slice(1).map(d=>b('dropJ','J'+d+' ×',d)).join('')+'</div><div class="row">'+input('moreJ','Nombre de jours après J0','','number','min="1" max="365" placeholder="Ex. 21"')+b('addJ','Ajouter')+'</div>'+
+   tip('Si tu commences le '+fmt(today)+', tu vises '+g.days.slice(1,4).map(x=>'le '+fmt(iso(n+x))+' (J'+x+')').join(', ')+'. Les dates pourront bouger selon tes disponibilités.')
+   body+='<h2>Et si tu prends du retard ?</h2>'+gOpt('delay','Après une révision faite en retard',[['target','Garder mes dates cibles'],['shift','Décaler les rappels suivants']],g.delay)+tip('Exemple avec J1 et J7. Si tu fais J1 à J3, '+(g.delay==='shift'?'la prochaine révision vise J9 pour garder six jours entre les deux.':'QCMed vise J7 et peut passer à J8 pour garder cinq jours entre ces deux séances.')+' Si J0 change, toute la série repart du vrai jour de départ.')
+   if(!g.blank&&s.events.length)body+='<p>Les cours déjà commencés conservent leurs étapes et leurs validations. Le nouveau calendrier des J concerne les cours à commencer. La règle de retard s’applique à tous les cours.</p>'
+  }
+  if(k===2){
+   body+=intro('Combien de temps par J ?','Indique le temps que tu passes sur un cours habituel. Si tu modifies J0, on ajuste les rappels. Tu peux ensuite les affiner un par un.')+
+   '<div class="jLine"><b>Étape</b><b>Temps prévu</b><b>QCM</b></div>'+g.days.map((d,i)=>'<div class="jLine"><b>J'+d+'</b>'+mins('len'+i,'',g.minutes[i],[10,15,20,25,30,35,40,45,50,60,75,90,120].filter(x=>i?x<=g.minutes[0]:x>=20))+'<input type="checkbox" name="quiz'+i+'" aria-label="Proposer des QCM à J'+d+'" '+(g.quiz[i]?'checked':'')+'></div>').join('')+
+   tip('Coche QCM pour avoir un bouton d’entraînement à cette étape. Tu restes libre de faire une lecture ou une fiche. Pour un cours plus long, les durées sont adaptées.')+
+   '<h2>Quand faire une pause ?</h2><div class="row">'+mins('block','Après environ',g.block,[30,45,60,90,120])+mins('pause','Durée de pause',g.pause,[0,5,10,15,20,30])+'</div><small>Les pauses se placent entre deux séances dans un même créneau.</small>'
   }
   if(k===3){
-   body+='<h1>Quand peux-tu réviser ?</h1>'
-   if(!g.blank)body+=b('gTime',g.keep?'Garder mes horaires ✓':'Reprendre mes horaires','keep',g.keep?'primary':'')+' '+b('gTime','Changer','edit',!g.keep?'primary':'')
-   if(!g.keep)body+='<p>Choisis tes jours habituels.</p><div class="gDays">'+weekDays.map((t,i)=>'<button data-op="gDay" data-v="'+i+'" aria-pressed="'+g.days.includes(i)+'" class="'+(g.days.includes(i)?'primary':'')+'">'+t+'</button>').join('')+'</div><p>À quel moment ?</p><div class="row">'+[540,840,1080].map((v,i)=>b('gStart',['Matin','Après-midi','Soir'][i],v,g.start===v?'primary':'')).join('')+'</div><div class="row">'+time('gClock','Début',g.start)+select('gLen','Durée par jour',[30,60,90,120,180,240,360,480].map(dur),dur(g.len))+'</div><small>Tu pourras ajuster chaque jour et ajouter des indisponibilités dans l’agenda.</small>'
-   body+=b('gNext','Voir mon planning','','primary go')
+   body+=intro('À quels moments es-tu libre ?','Indique tes horaires habituels de travail. Désactive les jours de repos. Tu pourras ajouter tes rendez-vous à l’étape suivante.')+
+    '<div class="row">'+b('hoursJ','Matins','540')+b('hoursJ','Après-midi','840')+b('hoursJ','Soirs','1080')+'</div><small>Ces raccourcis proposent deux heures par jour du lundi au vendredi. Tu peux tout modifier.</small>'+
+    names.map((t,i)=>'<section><div class="line">'+gBtn(t,i,!!g.slots[i].length,'gDay')+(g.slots[i].length?b('plusSlot','＋ Créneau',i,'link'):'Repos')+'</div>'+g.slots[i].map(([a,c],j)=>'<div class="row slotJ">'+gTime('a'+i+j,a)+' à '+gTime('b'+i+j,c)+b('rmSlot','×',i+'-'+j)+'</div>').join('')+(g.slots[i].length?b('copyJ','Copier sur les autres jours actifs',i,'link'):'')+'</section>').join('')+
+    tip('Exemple pour une journée de cours avec une coupure. Ajoute 8 h – 10 h puis 18 h – 20 h. L’après-midi reste libre.')
   }
   if(k===4){
-   const z=g.blank?emptyPlan():structuredClone(s);applyGuide(z)
-   const plan=calculerPlan(z,today,now)
-   body+='<h1>Ça te convient ?</h1>'+[goals[g.goal][0],g.method===null?'Méthode actuelle':methods[g.method][0],g.keep?'Horaires actuels':g.days.slice().sort().map(i=>weekDays[i]).join(' · ')+' de '+clock(g.start)+' à '+clock(g.start+g.len)].map((t,i)=>b('gBack','<span>'+esc(t)+'</span><small>Modifier</small>',i+1,'summaryChoice')).join('')+
-    '<p>'+(g.blank?'Ton planning démarre vide. Choisis ensuite tes premiers cours dans la banque.':z.courses.filter(c=>!c.archived).length+' cours actifs · '+dur(plan.days.slice(0,7).reduce((a,d)=>a+d.used,0))+' prévues sur 7 jours. Les révisions déjà faites sont conservées.')+'</p>'+
-    (plan.missing.length?'<p class="warn">'+plan.missing.length+' révisions sans créneau. Tu peux élargir tes horaires.</p>':'')+check('gAuto','Ajouter automatiquement les futurs cours de QCMed',g.auto)+b('gApply','Valider mon planning','','primary go')
+   body+=intro('Quand commencer de nouveaux cours ?','Sélectionne les jours où tu acceptes des J0. Les autres créneaux restent disponibles pour revoir les cours déjà commencés.')+
+    '<div class="row">'+dayNames.map((t,i)=>g.slots[i].length?gBtn(t,i,g.allowed[i],'allowJ'):'').join('')+'</div>'+
+    mins('limit','Temps maximum de découverte par jour',g.limit,[30,45,60,90,120,180,240,360,480])+
+    '<small>Exemple avec 2 h libres et une limite de 1 h. Au maximum 1 h sera dédiée aux nouveaux cours, le reste pourra servir aux rappels.</small>'+
+    '<h2>As-tu des indisponibilités ?</h2><p>Ajoute un cours obligatoire, un rendez-vous ou un entraînement. Une activité facultative réserve aussi sa place, mais tu peux la libérer le jour venu.</p>'+
+    (!g.blank?'<small>'+s.fixed.length+' activités déjà enregistrées sont conservées.</small>':'')+g.events.map((f,i)=>'<div class="line"><span>'+esc(f.label)+' · '+(f.date?fmt(f.date):names[f.weekday-1])+' · '+clock(f.start)+' – '+clock(f.end)+'</span>'+b('deleteJ','Retirer',i,'link')+'</div>').join('')+
+    b('appointment','＋ Indisponibilité',today+'|')+input('exam','Date de partiel, si tu la connais',g.exam,'date','min="'+today+'"')+'<small>Ce jour-là, priorité aux rappels. Pour bloquer aussi les révisions, ajoute une indisponibilité sur la journée entière.</small>'
   }
-  return head+body+'<div class="line">'+b('gBack','‹ Retour',k-1,'link')+(s.prefs?.guided?b('gCancel','Annuler','','link'):'')+'</div><p role="status" class="warn" id="guideError"></p></div>'
+  if(k===5){
+   const bank=selectedBank()
+   body+=intro('Par quels cours veux-tu commencer ?','Choisis les cours à placer dans ton planning. Tu pourras en ajouter ensuite. La date indique le premier jour possible pour leur J0.')+
+   input('start','Début des nouveaux cours',g.start,'date','min="'+today+'"')+check('auto','Ajouter aussi les futures nouveautés de la banque',g.auto)+
+   '<small>Les nouvelles séries sont détectées à l’ouverture du planning. Les annales sont exclues.</small><h2>Choisir dans QCMed</h2>'+
+   input('searchJ','Chercher une matière ou un cours','','search')+'<strong id="pickCount">'+g.chosen.length+' sélection(s)</strong><div class="jBank">'+bank.map((a,i)=>check('pick'+i,esc(a.matiere+' · '+a.nom),g.chosen.includes(a.id))).join('')+(bank.length?'':'Tes cours disponibles sont déjà reliés.')+'</div>'+
+   '<h2>Un cours manque ?</h2>'+input('manual','Titre du cours à ajouter',g.manual,'text','maxlength="110"')+input('subject','Matière',g.subject,'text','maxlength="60"')+
+   (g.blank||!s.courses.length?check('skip','Je préfère choisir mes cours plus tard',g.skip):'<p>Tous tes cours existants sont conservés.</p>')
+  }
+  if(k===6){
+   body+=intro('Comment veux-tu utiliser QCMed ?','Choisis ce que tu verras en arrivant et la manière dont tu valideras tes révisions.')+
+    [['Me concentrer','Une priorité à la fois, puis la suite sur demande.'],['Organiser ma journée','Toute la liste du jour, les urgences en premier.'],['Préparer ma semaine','L’agenda s’ouvre sur le jour en cours.']].map(([t,h],i)=>gBtn('<strong>'+t+'</strong><small>'+h+'</small>',i,i===g.goal,'goalJ')).join('')+
+    '<h2>Après une séance</h2>'+check('quick','Valider directement avec la coche',g.quick)+'<small>Sinon, tu peux préciser le temps passé et ton aisance sur 10. C’est facultatif. Une note basse aide à faire remonter le cours dans tes priorités.</small>'+
+    gOpt('after','Après un QCM lancé depuis le planning',[['ask','Me demander confirmation'],['auto','Valider si mon résultat suffit']],g.after)+
+    (g.after==='auto'?gOpt('threshold','Résultat minimum pour valider',[...new Set([60,70,75,80,85,90,95,100,g.threshold])].map(v=>[v,v+' %']),g.threshold):'')+
+    tip('Le résultat du QCM propose une note de maîtrise. Si tu préfères décider à chaque fois, garde la confirmation.')
+  }
+  if(k===7){
+   const z=buildPlan(),plan=calculerPlan(z,today,now),week=plan.days.slice(0,7)
+   body+=intro('Voici tes sept prochains jours','Vérifie les horaires avant de valider. Les rappels à venir sont des prévisions. Après chaque séance, QCMed ajuste les dates selon ce que tu as réellement fait.')+
+    '<div class="welcome"><strong>'+dur(week.reduce((a,x)=>a+x.used,0))+' prévues · '+week.reduce((a,x)=>a+x.tasks.length,0)+' séances</strong><p>'+cycleText(g)+'</p></div>'+
+    week.map(x=>'<details '+(x===week.find(y=>y.tasks.length)?'open':'')+'><summary>'+dayLabel(x.date)+' · '+(x.tasks.length?dur(x.used):'Aucune révision')+'</summary>'+[...x.tasks.map(t=>[t.start,'<p>'+clock(t.start)+' – '+clock(t.start+t.len)+' · <b>'+esc(t.stage.name)+'</b> · '+esc(t.c.title)+' · '+dur(t.len)+'</p>']),...x.busy.map(f=>[f.start,'<small>'+clock(f.start)+' – '+clock(f.end)+' · '+esc(f.label)+'</small>']),...x.breaks.map(([a,c])=>[a,'<small>'+clock(a)+' – '+clock(c)+' · Pause</small>'])].sort((a,b)=>a[0]-b[0]).map(y=>y[1]).join('')+'</details>').join('')+
+    (plan.missing.length?'<p class="warn">'+plan.missing.length+' séances sans place sur '+z.settings.horizon+' jours. Essaie d’élargir tes horaires ou de libérer un jour pour les J0.</p>':'')+
+    (g.exam?'<p>Partiel le '+fmt(g.exam)+'. Les rappels après cette date restent prévus.</p>':'')+
+    edit(1,cycleText(g)+(g.delay==='shift'?' · Suite décalée en cas de retard':' · Dates cibles conservées'))+edit(2,'J0 de '+dur(g.minutes[0])+' · '+g.quiz.filter(Boolean).length+' étapes avec QCM')+edit(3,g.slots.filter(a=>a.length).length+' jours actifs')+edit(4,'Découverte jusqu’à '+dur(g.limit)+' par jour')+edit(5,z.courses.filter(c=>!c.archived).length+' cours actifs')+edit(6,['Une priorité','Ma journée','Ma semaine'][g.goal])+
+    '<small>Le planning est enregistré sur cet appareil. Tes réponses restent modifiables depuis les réglages.</small>'
+  }
+  return head+body+'<p class="warn" role="alert" id="guideError"></p>'+b(k===7?'gApply':'gNext',k===7?'Valider mon planning':g.revisit?'Revoir mon aperçu':k===6?'Voir ma première semaine':'Continuer','','primary go')+'<div class="line">'+b('gBack','‹ Retour',k-1,'link')+(s.prefs?.guided?b('gCancel','Annuler','','link'):'')+'</div></div>'
  }
- function guideAction(a,v){
+ function validStep(){
   const g=setup
-  if(a==='guide'&&s.timer)return toast('Termine ta séance avant de modifier le planning.')
-  if(a==='guide'){startGuide(false);return}
-  if(a==='newPlan'){startGuide(true);return}
+  if(g.step===3){
+   if(!g.slots.flat().length)return 'Active au moins un jour de travail.'
+   for(const [i,r] of g.slots.entries())if(r.some(([a,c],j)=>!(a>=0&&c<=1440&&c>a)||j&&a<r[j-1][1]))return names[i]+' · vérifie tes heures de début et de fin. Les créneaux doivent se suivre sans se chevaucher.'
+  }
+  if(g.step===4){
+   if(!g.allowed.some((yes,i)=>yes&&g.slots[i].length))return 'Choisis au moins un jour pour apprendre tes nouveaux cours.'
+   if(g.exam&&g.exam<today)return 'Choisis un partiel à venir ou laisse la date vide.'
+   const max=Math.min(g.minutes[0],g.blank||!s.courses.length?Math.max(...g.slots.flat().map(([a,b])=>b-a)):s.settings.maxPart,120)
+   if(max<20||!g.slots.some((r,i)=>g.allowed[i]&&r.some(([a,b])=>b-a>=max)))return 'Aucun créneau de découverte ne peut accueillir ton J0. Active un jour plus long ou reviens modifier tes horaires.'
+   if(g.limit<max)return 'Le temps de découverte est trop court pour ton J0. Choisis au moins '+dur(max)+'.'
+  }
+  if(g.step===5){
+   if(g.skip&&(g.manual.trim()||g.chosen.length))return 'Tu as choisi un cours. Décoche « plus tard » ou retire ta sélection.'
+   if(!g.start||g.start<today)return 'Choisis une date de début à partir d’aujourd’hui.'
+   if((g.blank||!s.courses.length)&&!g.manual.trim()&&!g.chosen.length&&!g.skip)return 'Sélectionne un cours, saisis un titre ou coche le choix pour plus tard.'
+  }
+  return ''
+ }
+ async function guideAction(a,v){
+  const g=setup
+  if(a==='guide'||a==='newPlan'){
+   if(s.timer)return toast('Termine ta séance avant de modifier le planning.')
+   return startGuide(a==='newPlan')
+  }
   if(a==='switchPlan')return swap()
-  if(a==='gCancel'){setup=null;render();return}
-  if(a==='gChoice'){
-   if(!g.step){
-    if(v==='keep'){setup=null;return save(z=>{z.prefs??={};z.prefs.guided=true;syncBank(z,api.bank(),realDay())},'Planning conservé',false)}
-    return startGuide(v==='blank')
-   }
-   if(g.step===1)g.goal=+v
-   else g.method=v==='same'?null:+v
-   g.step=g.revisit?4:g.step+1;g.revisit=false
+  if(a==='gCancel'){setup=null;remember();render();return}
+  if(a==='gChoice'&&v==='keep'){
+   setup=null;remember()
+   return save(z=>{z.prefs??={};z.prefs.guided=true;z.prefs.guideJ=2;syncBank(z,api.bank(),realDay())},'Planning conservé',false)
   }
+  const warn=t=>{const el=q('#guideError');el.textContent=t;el.scrollIntoView({block:'center'})}
+  if(a==='presetJ')resetDays(timelines[+v])
+  if(a==='addJ'){
+   const d=+q('[name=moreJ]').value
+   if(!Number.isInteger(d)||d<1||d>365||g.days.includes(d))return warn('Indique un jour différent, de 1 à 365.')
+   if(g.days.length>=20)return warn('Tu as déjà 20 étapes.')
+   let i=g.days.findIndex(t=>t>d);if(i<0)i=g.days.length
+   g.days.splice(i,0,d);g.minutes.splice(i,0,g.minutes[i]||g.minutes.at(-1));g.quiz.splice(i,0,true);g.keep=false
+  }
+  if(a==='dropJ'){
+   if(g.days.length<=2)return warn('Garde au moins un rappel après J0. Ajoute le nouveau jour avant de retirer celui-ci.')
+   const i=g.days.indexOf(+v)
+   for(const k of ['days','minutes','quiz'])g[k].splice(i,1)
+   g.keep=false
+  }
+  if(a==='hoursJ'){
+   if(!confirm('Remplacer les horaires de la semaine dans cet aperçu ?'))return
+   g.slots=names.map((_,i)=>i<5?[[+v,+v+120]]:[]);g.allowed=g.slots.map(x=>!!x.length)
+  }
+  if(a==='gDay'){g.slots[v]=g.slots[v].length?[]:[[1080,1200]];g.allowed[v]=!!g.slots[v].length}
+  if(a==='plusSlot'){
+   const r=g.slots[v]
+   if(r.length===3)return warn('Tu peux prévoir trois plages par jour.')
+   const h=r.at(-1)[1]
+   if(h>=1380)r.unshift([480,540]);else r.push([h,Math.min(1440,h+60)])
+  }
+  if(a==='rmSlot'){const [i,j]=v.split('-');g.slots[i].splice(+j,1)}
+  if(a==='copyJ')g.slots=g.slots.map(r=>r.length?structuredClone(g.slots[v]):[])
+  if(a==='allowJ')g.allowed[v]=!g.allowed[v]
+  if(a==='deleteJ')g.events.splice(+v,1)
+  if(a==='goalJ')g.goal=+v
   if(a==='gBack'){
-   g.revisit=g.step===4&&+v>0
-   if(+v===0&&pref().guided){setup=null;return render()}
-   g.step=+v
+   if(!+v&&pref().guided){setup=null;remember();return render()}
+   g.revisit=g.step===7;g.step=+v
   }
-  if(a==='gTime')g.keep=v==='keep'
-  if(a==='gStart')g.start=+v
-  if(a==='gDay')g.days=g.days.includes(+v)?g.days.filter(i=>i!==+v):[...g.days,+v]
   if(a==='gNext'){
-   if(!g.keep&&(!g.days.length||!Number.isFinite(g.start)||g.start+g.len>1440)){q('#guideError').textContent='Choisis au moins un jour et une plage qui finit avant minuit.';return}
-   g.step=4;g.revisit=false
+   const err=validStep();if(err)return warn(err)
+   if(g.revisit&&g.step<=3){
+    const e=validStepFor(g,4)
+    if(e){g.step=4;showStep();return warn(e)}
+   }
+   g.step=g.revisit?7:g.step+1;g.revisit=false
   }
   if(a==='gApply'){
-   if(s.timer)return toast('Termine ta séance avant de modifier le planning.')
-   const next=g.blank?emptyPlan():structuredClone(s);applyGuide(next)
-   if(!g.blank)syncBank(next,api.bank(),realDay())
-   if(g.blank&&s.courses.length){next.previous=structuredClone(s);next.previous.prefs??={};next.previous.prefs.guided=true}
-   setup=null;tab=next.prefs.landing;grid=expanded=false;offset=0;picked=n;shell.scrollTop=0
-   return save(z=>replacePlan(z,next),'Planning prêt',false)
+   const next=buildPlan()
+   if(g.blank&&s.courses.length){next.previous=structuredClone(s);next.previous.prefs??={};next.previous.prefs.guided=true;next.previous.prefs.guideJ=2}
+   const rev=s.rev
+   setup=null;tab=next.prefs.landing;grid=expanded=false;offset=0;picked=n;shell.scrollTop=0;search=subject=filter=''
+   await save(z=>replacePlan(z,next),'Planning prêt',false)
+   if(s.rev===rev){setup=g;showStep();return warn('Le planning n’a pas pu être enregistré. Rouvre QCMed pour vérifier ta version.')}
+   remember();return tour()
   }
-  render();if(!['gStart','gDay','gTime'].includes(a))shell.scrollTop=0
+  showStep(a==='gNext'||a==='gBack')
  }
+ function validStepFor(g,k){const prev=g.step;g.step=k;const err=validStep();g.step=prev;return err}
+ function tour(){
+  const x=p.active.filter(x=>x.at!=null).sort((a,b)=>a.at-b.at||a.start-b.start)[0]
+  pop('Prendre en main mes J','<div class="tip">'+(x?'Première séance · '+fmt(p.days[x.at].date)+' à '+clock(x.start)+'<h2>'+title(x)+'</h2>'+esc(x.stage.name)+' · '+dur(x.len):'Ouvre Cours pour ajouter une matière ou vérifie tes disponibilités dans Réglages.')+'</div>'+
+  '<h2>1. Suivre ta journée</h2><p>Dans Aujourd’hui, touche Commencer pour lancer le chronomètre ou Déjà fait si tu as révisé de ton côté. Une séance indiquée « en avance » peut attendre.</p><h2>2. Valider ou reporter</h2><p>Terminer te permet de confirmer la durée et d’indiquer ton aisance. Si tu manques de temps, utilise Reporter. Les rappels suivants s’ajustent après validation.</p><h2>3. Garder ton agenda à jour</h2><p>Dans Planning, touche + Indisponibilité pour réserver un créneau, ou Mon agenda pour connecter ton calendrier. Les projections sont des estimations.</p><p>Cours permet d’ajouter des chapitres et d’associer leurs QCM. Stats regroupe tes progrès. Dans Réglages, tu peux refaire ce guide et sauvegarder le planning.</p>'+b('close','Ouvrir mon planning','','primary go'))
+ }
+ root.addEventListener('input',e=>{
+  if(!setup||dlg.open)return
+  const g=setup,t=e.target,k=t.name,v=t.value
+  if(k==='searchJ'){
+   for(const el of main.querySelectorAll('.jBank label'))el.hidden=!el.textContent.toLowerCase().includes(v.toLowerCase())
+   return
+  }
+  if(['start','manual','subject','exam'].includes(k))g[k]=v
+  if(['quick','auto','skip'].includes(k))g[k]=t.checked
+  if(/^pick\d+$/.test(k)){
+   const id=selectedBank()[+k.slice(4)].id
+   g.chosen=t.checked?[...new Set([...g.chosen,id])]:g.chosen.filter(x=>x!==id)
+   q('#pickCount').textContent=g.chosen.length+' sélection(s)'
+  }
+  if(/^[ab]\d\d$/.test(k)){
+   const end=k[0]==='b'
+   g.slots[+k[1]][+k[2]][+end]=v?(end&&v==='00:00'?1440:toMin(v)):-1
+  }
+  if(/^quiz\d+$/.test(k)){g.quiz[+k.slice(4)]=t.checked;g.keep=false}
+  remember()
+ })
+ root.addEventListener('change',e=>{
+  if(!setup||dlg.open)return
+  const g=setup,k=e.target.name,v=e.target.value
+  if(/^len\d+$/.test(k)){
+   const i=+k.slice(3)
+   if(i===0){const prev=g.minutes[0];g.minutes=g.minutes.map(x=>Math.max(10,Math.min(+v,Math.round(x*v/prev/5)*5)));g.limit=Math.max(g.limit,+v)}
+   g.minutes[i]=+v;g.keep=false;showStep(false)
+  }
+  if(['block','pause','limit','threshold'].includes(k))g[k]=+v
+  if(k==='after'||k==='delay'){g[k]=v;showStep(false)}
+  remember()
+ })
  function replacePlan(z,next){
   const rev=z.rev
   for(const k of Object.keys(z))delete z[k]
@@ -234,13 +396,6 @@ export function mount(api){
   tab=next.prefs?.landing||0;offset=0;picked=n;grid=false;search=subject=filter='';shell.scrollTop=0
   return save(z=>replacePlan(z,next),'Planning changé',false)
  }
- root.addEventListener('change',e=>{
-  if(!setup)return
-  const el=e.target
-  if(el.name==='gClock')setup.start=el.value?toMin(el.value):NaN
-  if(el.name==='gLen')setup.len=[30,60,90,120,180,240,360,480][el.selectedIndex]
-  if(el.name==='gAuto')setup.auto=el.checked
- })
  function appointment(v){
   const [date,id]=v.split('|'),f=s.fixed.find(x=>String(x.id)===id)
   const start=f?.start??(date===today?Math.min(1350,Math.ceil(now/15)*15):540)
@@ -259,6 +414,7 @@ export function mount(api){
   if(!(end>start))throw Error('Choisis une fin après le début.')
   const weekly=v.repeat==='Chaque semaine',on=day(v.on)
   const entry={id:id?Number(id):Date.now(),label:v.label.trim()||'Indisponible',start,end,postponeOrder:1,type:v.requiredEvent?'Obligatoire':'Flexible',...(weekly?{weekday:wd(on)+1,since:v.on}:{date:v.on})}
+  if(setup){setup.events.push(entry);dlg.close();showStep(false);return}
   return save(z=>{
    z.fixed=z.fixed.filter(x=>String(x.id)!==id);z.fixed.push(entry)
    tab=1;grid=false;picked=on;offset=Math.max(0,Math.min(7,Math.floor((on-n+wd(n))/7)))
@@ -326,7 +482,7 @@ export function mount(api){
  async function open(){
   storeJ=store(api.db(),api.scope(),api.read,api.completed)
   s=await storeJ.load(api.seed)
-  if(!s.prefs?.guided&&!s.timer&&!setup)setup={step:0}
+  if(!setup&&!s.timer)setup=resumeGuide()||(!s.prefs?.guideJ?{step:0}:null)
   const diff=setup?{added:[],linked:[]}:syncBank(s,api.bank(),realDay())
   if(!s.rev||diff.changed)s=await storeJ.save(s,s.rev)
   if(firstOpen){tab=s.timer?0:pref().landing||0;grid=pref().weekView==='Grille horaire';firstOpen=false}
@@ -345,7 +501,8 @@ export function mount(api){
   const x=find(v)
   switch(a){
    case 'minutes':budget=+v;return choose()
-   case 'guide':case 'newPlan':case 'switchPlan':case 'gChoice':case 'gDay':case 'gTime':case 'gStart':case 'gBack':case 'gApply':case 'gNext':case 'gCancel':return guideAction(a,v)
+   case 'tour':return tour()
+   case 'addJ':case 'dropJ':case 'goalJ':case 'presetJ':case 'hoursJ':case 'rmSlot':case 'copyJ':case 'plusSlot':case 'allowJ':case 'deleteJ':case 'guide':case 'newPlan':case 'switchPlan':case 'gChoice':case 'gDay':case 'gTime':case 'gStart':case 'gBack':case 'gApply':case 'gNext':case 'gCancel':return guideAction(a,v)
    case 'appointment':return appointment(v)
    case 'removeEvent':if(confirm('Supprimer cette activité et ses répétitions ?'))return save(z=>z.fixed=z.fixed.filter(f=>String(f.id)!==v));return
    case 'release':return save(z=>z.flex[v]=z.flex[v]==='annulee'?'prevue':'annulee')
@@ -398,12 +555,12 @@ export function mount(api){
  function preview(){
   const f=q('form'),base=day(f.elements.date.value)
   if(!Number.isInteger(base))return
-  const days=dues(f.dataset.id||s.prefs?.fresh?base:thursday(base),[],n,s.stages)
+  const seq=s.courses.find(c=>c.id===+f.dataset.id)?.cycle||s.stages,days=dues(f.dataset.id||s.prefs?.fresh?base:thursday(base),[],n,seq,s.prefs?.delay)
   for(const field of f.querySelectorAll('fieldset')){
    const el=field.querySelector('.preview')
    try{
     const len=duration(field.querySelector('[name=duration]').value,s.settings)
-    el.textContent=dur(len)+' · '+split(len,s.settings).length+' partie(s) · '+days.slice(0,3).map((a,i)=>s.stages[i].name+' '+fmt(iso(a))).join(' · ')
+    el.textContent=dur(len)+' · '+split(len,s.settings).length+' partie(s) · '+days.slice(0,3).map((a,i)=>seq[i].name+' '+fmt(iso(a))).join(' · ')
    }catch{el.textContent='⚠ Durée ?'}
   }
  }
@@ -419,7 +576,7 @@ export function mount(api){
   }
   return [...weeks].map(([date,list])=>'<h2 id="w'+date+'">Jeudi '+fmt(date)+' · '+list.length+' cours · '+dur(list.reduce((t,c)=>t+c.durationMinutes,0))+'</h2>'+list.map(c=>'<section><div class="line"><strong class="tag" style="background:'+color(c)+'">'+esc(c.subjectName)+' · '+esc(c.title)+'</strong>'+b('edit','Modifier',c.id)+'</div><small>'+dur(c.durationMinutes)+(c.generated?' · Auto':'')+(c.links?.length?' · '+c.links.length+' série(s) liée(s)':' · Sans QCM')+' ' +''+'</small>'+split(c.durationMinutes,s.settings).map((_,i)=>{
    const a=p.active.find(x=>x.courseId===c.id&&x.partIndex===i+1)
-   return '<div class="line"><div style="flex:1">'+meter(ratio(a?a.stageIndex:s.stages.length,s.stages.length))+'</div>'+(!a?'✓ Terminé':b('info',esc(a.stage.name)+' · '+fmt(iso(a.due))+' '+delay(a),a.id))+'</div>'
+   return '<div class="line"><div style="flex:1">'+meter(ratio(a?a.stageIndex:(c.cycle||s.stages).length,(c.cycle||s.stages).length))+'</div>'+(!a?'✓ Terminé':b('info',esc(a.stage.name)+' · '+fmt(iso(a.due))+' '+delay(a),a.id))+'</div>'
   }).join('')+'</section>').join('')).join('')||'<section>Aucun cours pour cette sélection.</section>'
  }
  function courses(){
@@ -427,7 +584,7 @@ export function mount(api){
  }
  root.addEventListener('input',e=>{
   if(e.target.name==='pace')return pacePreview()
-  if(q('#rows'))preview()
+  if(!setup&&dlg.open&&q('#rows'))preview()
   if(q('#list')&&!dlg.open){search=q('[name=search]').value;subject=q('[name=subject]').value;filter=q('[name=filter]').value;if(subject==='Toutes')subject='';q('#list').innerHTML=courseList()}
  })
  async function more(a,v,el){
@@ -499,11 +656,12 @@ export function mount(api){
    return '<tr><th style="background:'+color({subjectName:sub.name})+';color:#142742">'+esc(sub.name)+'</th><td>'+list.filter(c=>c.subjectName===sub.name).length+'</td><td>'+Math.round(done.length*100/(a.length||1))+' %</td><td>'+(m.length?(avg<=3.5?'🔴':avg<8?'🟠':'🟢')+avg.toFixed(1):'—')+'</td><td>'+a.filter(x=>x.late&&!x.event).length+'</td><td>'+a.filter(x=>!x.stageIndex&&!x.event).length+'</td></tr>'
   }).join('')
   const index=new Map(all.map(t=>[t.id,t]))
+  const cols=Math.max(s.stages.length,...list.map(c=>c.cycle?.length||0))
   const matrix=list.map(c=>split(c.durationMinutes,s.settings).map((_,i)=>{
-   const a=s.stages.map((_,j)=>index.get(c.id+'.'+(i+1)+'.'+j)),active=a.find(x=>!x.event)
-   return '<tr><th>'+esc(c.title)+' · '+(i+1)+'</th><td>'+(active?esc(active.stage.name)+' '+delay(active):'Terminé')+'</td><td>'+(a.filter(x=>x.event?.mastery).at(-1)?.event.mastery||'—')+'</td>'+a.map(x=>'<td>'+b('info',x.event?'✓ '+fmt(x.event.doneDate):(x.projected?'◌ ':x.late?'⏰ ':'▶ ')+fmt(iso(x.due)),x.id)+'</td>').join('')+'</tr>'
+   const a=(c.cycle||s.stages).map((_,j)=>index.get(c.id+'.'+(i+1)+'.'+j)),active=a.find(x=>!x.event)
+   return '<tr><th>'+esc(c.title)+' · '+(i+1)+'</th><td>'+(active?esc(active.stage.name)+' '+delay(active):'Terminé')+'</td><td>'+(a.filter(x=>x.event?.mastery).at(-1)?.event.mastery||'—')+'</td>'+a.map(x=>'<td>'+b('info',esc(x.stage.name)+' · '+(x.event?'✓ '+fmt(x.event.doneDate):(x.projected?'◌ ':x.late?'⏰ ':'▶ ')+fmt(iso(x.due))),x.id)+'</td>').join('')+'</tr>'
   }).join('')).join('')
-  return '<h1>Stats</h1><h2>Charge sur huit semaines</h2><div class="scroll"><table>'+weeks+'</table></div><h2>Par matière</h2><div class="scroll"><table><tr><th>Matière</th><th>Cours</th><th>Progression</th><th>Maîtrise</th><th>Retards</th><th>J0</th></tr>'+summary+'</table></div><h2>Tous les cours</h2><div class="scroll"><table><thead><tr><th>Cours</th><th>Prochain J</th><th>Maîtrise</th>'+s.stages.map(x=>'<th>'+esc(x.name)+'</th>').join('')+'</tr></thead><tbody>'+matrix+'</tbody></table></div>'
+  return '<h1>Stats</h1><h2>Charge sur huit semaines</h2><div class="scroll"><table>'+weeks+'</table></div><h2>Par matière</h2><div class="scroll"><table><tr><th>Matière</th><th>Cours</th><th>Progression</th><th>Maîtrise</th><th>Retards</th><th>J0</th></tr>'+summary+'</table></div><h2>Tous les cours</h2><div class="scroll"><table><thead><tr><th>Cours</th><th>Prochain J</th><th>Maîtrise</th>'+Array.from({length:cols},(_,i)=>'<th>Étape '+(i+1)+'</th>').join('')+'</tr></thead><tbody>'+matrix+'</tbody></table></div>'
  }
  function week(){
   const base=n-wd(n)+offset*7,ext=extended()
@@ -537,7 +695,7 @@ export function mount(api){
  const periods=['special','vacations','exams','fixed','subjects','stages']
  function settings(){
   const titles=['Exceptions à mes horaires','Vacances','Examens','Activités régulières','Matières et couleurs','Espacement des révisions']
-  return '<h1>Mon planning</h1><div class="custom"><div>'+setting('guide','tune','Refaire le guide','Trois questions pour adapter ton planning')+(s.previous?setting('switchPlan','arrow','Changer de planning','Retrouver mon autre planning sur cet appareil'):s.courses.length&&!s.timer?setting('newPlan','plus','Repartir de zéro','Conserver ce planning à part'):'')+setting('calendar','week','Mon agenda personnel','Connecter un calendrier ou importer un fichier')+'<h2>Personnaliser</h2>'+setting('pace','clock','Mon rythme',Math.round(s.settings.margin*100)+' % du temps disponible · Voir l’effet sur ma semaine')+setting('profile','tune','Affichage et raccourcis','Couleur, taille du texte et actions rapides')+setting('autos','book','Nouveaux cours','Choisis les matières à ajouter et leur durée')+'</div><div><h2>Quand peux-tu réviser ?</h2><section><div class="line"><strong>Ma semaine habituelle</strong>'+b('param','Jour spécial','special|-1','link')+'</div><p class="quiet">Touche un jour pour régler tes horaires ou les copier sur plusieurs jours.</p><div class="schedule">'+names.map((a,i)=>b('slots','<b>'+a.slice(0,3)+'</b><small>'+dur(s.slots[i].reduce((t,[l,r])=>t+r-l,0))+'</small>',i)).join('')+'</div>'+b('rest','Libérer aujourd’hui')+' '+b('bonus','Ajouter du temps')+'</section><h2>Adapter mon programme</h2>'+
+  return '<h1>Mon planning</h1><div class="custom"><div>'+setting('guide','tune','Adapter ma méthode des J','Guide personnalisé · 5 à 10 min')+setting('tour','book','Comment utiliser le planning ?','Revoir les gestes du quotidien')+(s.previous?setting('switchPlan','arrow','Changer de planning','Retrouver mon autre planning sur cet appareil'):s.courses.length&&!s.timer?setting('newPlan','plus','Repartir de zéro','Conserver ce planning à part'):'')+setting('calendar','week','Mon agenda personnel','Connecter un calendrier ou importer un fichier')+'<h2>Personnaliser</h2>'+setting('pace','clock','Mon rythme',Math.round(s.settings.margin*100)+' % du temps disponible · Voir l’effet sur ma semaine')+setting('profile','tune','Affichage et raccourcis','Couleur, taille du texte et actions rapides')+setting('autos','book','Nouveaux cours','Choisis les matières à ajouter et leur durée')+'</div><div><h2>Quand peux-tu réviser ?</h2><section><div class="line"><strong>Ma semaine habituelle</strong>'+b('param','Jour spécial','special|-1','link')+'</div><p class="quiet">Touche un jour pour régler tes horaires ou les copier sur plusieurs jours.</p><div class="schedule">'+names.map((a,i)=>b('slots','<b>'+a.slice(0,3)+'</b><small>'+dur(s.slots[i].reduce((t,[l,r])=>t+r-l,0))+'</small>',i)).join('')+'</div>'+b('rest','Libérer aujourd’hui')+' '+b('bonus','Ajouter du temps')+'</section><h2>Adapter mon programme</h2>'+
   periods.slice(0,5).map((k,i)=>'<details><summary>'+titles[i]+' · '+s[k].length+'</summary><small>'+['Change les horaires pour une date seulement.','Allège ton programme sur une période.','Donne la priorité aux matières à préparer.','Réserve du temps pour les cours, les repas ou le sport.','Choisis la couleur de chaque matière.','J0 correspond à la découverte du cours. J2 indique une révision deux jours après le début du cycle.'][i]+'</small>'+s[k].map((x,j)=>'<p>'+b('param',esc(x.name||x.date||x.label||x.semester||'Période')+' '+(x.weekday?names[x.weekday-1]+' '+clock(x.start):x.startDate?fmt(x.startDate)+' – '+fmt(x.endDate):''),k+'|'+j)+'</p>').join('')+b('param','＋ Ajouter',k+'|-1')+'</details>').join('')+
   '<details><summary>Rappels et sauvegarde</summary><div class="row">'+b(s.notify?'mute':'notify',s.notify?'Désactiver les rappels':'Résumé du matin · planning ouvert')+'</div><section><strong>Sauvegarde locale</strong><p>Les modifications restent sur cet appareil.</p>'+b('export','Exporter')+' '+b('import','Restaurer')+'<input type="file" id="json" accept=".json" hidden></section></details></div></div>'
  }
